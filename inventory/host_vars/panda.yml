@@ -1,5 +1,6 @@
-# Panda: Technitium DNS for Nexus and Pi, and the public stacks at home.
-# Debian 13 on bare metal.
+# Panda: Technitium DNS for Nexus and Pi (at 10.10.10.2), and the public
+# stacks at home. Debian 13 on bare metal. Panda itself resolves through the
+# router.
 
 # Panda's stacks, as in authentik.yml (roles/stacks/README.md explains every
 # key). Started in this order and stopped in reverse.
@@ -13,7 +14,12 @@ borg_paths:
 maintenance_reboot: true
 
 # Panda's health check also asks Technitium, from Pi, at the address in
-# hosts.yml: each query must get an answer.
+# hosts.yml (the one Nexus and Pi use): each query must get an answer.
 stacks_health_dns_queries:
+  # A name outside the LAN: Technitium resolves for Nexus.
   - name: deb.debian.org
+    type: A
+  # Forgejo, which Pi fetches infra-private and Nexus's stacks from: an A
+  # record only (no AAAA), so git reaches it over IPv4.
+  - name: forgejo.holderhub.net
     type: A

@@ -6,7 +6,7 @@ borg_repo: ssh://u123456-sub4@u123456.your-storagebox.de:23/./borg
 # the token in its ~/.git-credentials.
 private_stacks: []
 #  - name: immich
-#    repo: https://forgejo.example.home/infra/immich
+#    repo: https://forgejo.holderhub.net/<owner>/immich
 #    ref: main
 #    # Its own dataset: created if missing, used as it is if it exists.
 #    datasets:

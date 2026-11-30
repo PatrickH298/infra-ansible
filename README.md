@@ -63,8 +63,28 @@ Each role's `defaults/main.yml` lists and explains its settings.
 
 Pi reaches every host by its IPv4 address in `inventory/hosts.yml`, never by
 name, so no run depends on Panda's DNS. The hosts at home also have IPv6
-addresses, but they are not static and are not used inside the LAN. The order and dependencies are
-`maintenance_order` in `inventory/group_vars/all.yml`.
+addresses, but they are not static and are not used inside the LAN. The order
+and dependencies are `maintenance_order` in `inventory/group_vars/all.yml`.
+
+Nexus and Pi resolve names through Technitium on Panda, at 10.10.10.2. That is
+how Pi finds Forgejo, `forgejo.holderhub.net`, which must have only an A record
+there, so git reaches it over IPv4. Panda itself resolves through the router.
+
+### Network
+
+The router (a UniFi UCG-Fiber) needs these flows allowed. Replies to them are
+established connections. Hosts on the same VLAN, such as Nexus and Panda on
+10.10.10.0/24, reach each other without the router.
+
+| From | To | Port | For |
+| --- | --- | --- | --- |
+| Pi, 10.10.40.45 | Panda 10.10.10.2, Nexus 10.10.10.10 | TCP 22 | Ansible over SSH |
+| Pi | Panda 10.10.10.2 | UDP and TCP 53 | Pi's DNS, and Panda's health check |
+| Pi | Nexus 10.10.10.10 | TCP 443 (Forgejo's port, if not behind a proxy on 443) | infra-private and Nexus's stack repositories |
+| Pi | Internet | TCP 22 | The cloud VMs, 18.217.128.50 and 3.150.102.119 |
+| Pi | Internet | TCP 443 | GitHub, PyPI and Ansible Galaxy (Ansible itself), Pushover, healthchecks.io |
+| Pi, Panda, Nexus | Internet | TCP 23 | Borg to the Storage Box |
+| Pi, Panda, Nexus | Internet | TCP 80 and 443 | Package updates and image pulls (Debian, Raspberry Pi OS, Docker), healthchecks.io |
 
 Every host has two login users, both keys only with passwordless sudo:
 
@@ -353,8 +373,12 @@ Add that public key to ssh-pubkeys as `automation/pi-ansible.pub`, then:
 git clone https://github.com/PatrickH298/infra-ansible ~/infra-ansible
 ```
 
+Pi resolves Forgejo through Technitium. So first, point Pi's DNS at Panda,
+10.10.10.2, and nothing else: no resolver the router hands out, over IPv4 or
+IPv6, which would not know Forgejo's name. Then:
+
 ```bash
-git config --global credential.helper store && git clone https://<forgejo>/<owner>/infra-private ~/infra-private
+git config --global credential.helper store && git clone https://forgejo.holderhub.net/<owner>/infra-private ~/infra-private
 ```
 
 The clone asks for the Forgejo user and token once and stores them in
