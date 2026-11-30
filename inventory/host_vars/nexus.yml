@@ -32,7 +32,7 @@ backup_method: zfs
 # purpose: the frequent set's hourly snapshots only.
 
 # The maintenance set, maint-YYYY-MM-DD: taken by Ansible in the daily window
-# with the apps stopped, recursively, in one atomic command. Borg backs up
+# with the apps stopped, recursively, in one command per pool. Borg backs up
 # exactly these, every dataset inside them included (a new stack's datasets
 # too). No dataset here may be inside another one listed.
 zfs_maintenance_datasets:

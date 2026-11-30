@@ -139,7 +139,7 @@ every repository while Panda's DNS is still up. Then each host in turn:
 2. **stage** the next version of each stack next to the running one, and
    **pull** its images, while the stacks still run;
 3. **stop** every stack, last first;
-4. **backup**: Borg with the apps stopped. On Nexus, an atomic ZFS snapshot
+4. **backup**: Borg with the apps stopped. On Nexus, a recursive ZFS snapshot
    instead;
 5. **upgrade** every package from every repository (`apt full-upgrade`,
    `autoremove --purge`, `autoclean`), then **reboot** if an update asks for
@@ -220,9 +220,11 @@ Two sets of ZFS snapshots, both recursive, configured in
 | `autosnap_…_frequently` | sanoid | Every 60 minutes | `hddpool`, `nvmepool/encrypted-parent` | 48 |
 | `sync-YYYY-MM-DD-HHMM` | Ansible | Before a manual sync, apps running | The maintenance datasets | 48 hours |
 
-- One `zfs snapshot -r` names every maintenance dataset, so all are taken at
-  the same instant. sanoid's `recursive = zfs` does the same for each
-  frequent dataset.
+- One `zfs snapshot -r` per pool takes all of that pool's maintenance datasets
+  at the same instant. ZFS cannot take two pools in one command, and the apps
+  are stopped, so nothing changes between the two. sanoid's
+  `recursive = zfs` takes each frequent dataset and everything inside it the
+  same way.
 - sanoid prunes only its own snapshots and Ansible only `maint-` and `sync-`.
   Ansible writes the whole `/etc/sanoid/sanoid.conf`. Every other sanoid
   snapshot type is 0, which also prunes existing sanoid hourly or daily

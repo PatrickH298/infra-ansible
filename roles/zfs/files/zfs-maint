@@ -3,8 +3,9 @@
 # top datasets last and works on each one recursively.
 #
 #   zfs-maint snapshot <name> <dataset>...
-#       One atomic zfs snapshot -r of every dataset, and prints the name it
-#       took: <name>, or <name>-2, -3... when a dataset or one inside it has
+#       A recursive snapshot of every dataset, one zfs snapshot -r per pool:
+#       ZFS takes several datasets at one instant only within a pool. Prints
+#       the name it took: <name>, or <name>-2, -3... when a dataset or one inside it has
 #       that name already (a second run the same day). A rollback can leave
 #       one dataset without an earlier snapshot, so the name is never reused.
 #   zfs-maint prune-count <prefix> <keep> <dataset>...
@@ -47,9 +48,16 @@ case $cmd in
       n=$((n + 1))
       name=$base-$n
     done
-    args=()
-    for ds in "$@"; do args+=("$ds@$name"); done
-    zfs snapshot -r "${args[@]}"
+    # ZFS refuses one command across pools ("multiple snapshots of same fs
+    # not allowed"): one command per pool, each atomic in its pool.
+    pools=$(for ds in "$@"; do echo "${ds%%/*}"; done | sort -u)
+    while read -r pool; do
+      args=()
+      for ds in "$@"; do
+        [[ ${ds%%/*} == "$pool" ]] && args+=("$ds@$name")
+      done
+      zfs snapshot -r "${args[@]}"
+    done <<<"$pools"
     echo "$name"
     ;;
   prune-count)

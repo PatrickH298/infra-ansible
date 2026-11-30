@@ -1,7 +1,8 @@
 # Nexus's ZFS snapshots (inventory/host_vars/nexus.yml sets the lists).
 #
 # The maintenance set, maint-YYYY-MM-DD: Ansible, daily window, apps stopped.
-# Recursive and atomic: one zfs snapshot -r command names every dataset.
+# Recursive, one zfs snapshot -r per pool: each pool's datasets are taken at
+# the same instant (ZFS cannot take two pools in one command).
 zfs_maintenance_datasets: []
 zfs_maintenance_keep: 30
 # A manual sync's snapshot of the same datasets, sync-YYYY-MM-DD-HHMM, apps
