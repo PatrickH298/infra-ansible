@@ -1,0 +1,35 @@
+# Fetches, on Pi, everything the other playbooks send to hosts: ssh-pubkeys,
+# and each stack repository at its ref, once however many stacks use it, for
+# every host or for the hosts in fetch_hosts. infra-run runs it first, while
+# Panda's DNS is still up.
+#
+# A repository that cannot be fetched keeps its last checkout, and the run
+# carries on with it: a host's stage step fails only if there never was one.
+
+- name: Fetch the repositories
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Fetch ssh-pubkeys
+      ansible.builtin.git:
+        repo: "{{ ssh_pubkeys_repo }}"
+        version: "{{ ssh_pubkeys_ref }}"
+        dest: "{{ ssh_pubkeys_dir }}"
+        depth: 1
+        single_branch: true
+        force: true
+      register: fetch_keys
+      ignore_errors: true
+
+    - name: Say if ssh-pubkeys could not be fetched
+      ansible.builtin.debug:
+        msg: Could not fetch ssh-pubkeys. Runs carry on with its last checkout.
+      when: fetch_keys is failed
+
+    - name: Fetch the stack repositories
+      ansible.builtin.include_role:
+        name: stacks
+        tasks_from: fetch
+      vars:
+        fetch_targets: "{{ fetch_hosts | default(groups['all']) }}"
+        stacks_fetch_all: "{{ fetch_hosts is not defined }}"

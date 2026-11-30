@@ -1,0 +1,39 @@
+# sanoid for the frequent set, and checks on the maintenance list.
+
+- name: Check the maintenance dataset list
+  ansible.builtin.assert:
+    quiet: true
+    that:
+      - zfs_maintenance_datasets | length > 0
+      # One recursive snapshot command cannot name a dataset and one inside it.
+      - >-
+        zfs_maintenance_datasets | product(zfs_maintenance_datasets)
+        | select('zfs_nested') | list | length == 0
+    fail_msg: "zfs_maintenance_datasets must not be empty, and no dataset in it may be inside another one listed."
+
+- name: Install sanoid
+  ansible.builtin.apt:
+    name: sanoid
+    state: present
+
+- name: Configure sanoid
+  ansible.builtin.template:
+    src: sanoid.conf.j2
+    dest: /etc/sanoid/sanoid.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Run sanoid on its timer
+  ansible.builtin.systemd_service:
+    name: sanoid.timer
+    enabled: true
+    state: started
+
+- name: Install Ansible's snapshot helper
+  ansible.builtin.copy:
+    src: zfs-maint
+    dest: /usr/local/sbin/zfs-maint
+    owner: root
+    group: root
+    mode: "0755"

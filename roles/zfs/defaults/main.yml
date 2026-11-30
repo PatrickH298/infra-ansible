@@ -1,0 +1,19 @@
+# Nexus's ZFS snapshots (inventory/host_vars/nexus.yml sets the lists).
+#
+# The maintenance set, maint-YYYY-MM-DD: Ansible, daily window, apps stopped.
+# Recursive, one zfs snapshot -r per pool: each pool's datasets are taken at
+# the same instant (ZFS cannot take two pools in one command).
+zfs_maintenance_datasets: []
+zfs_maintenance_keep: 30
+# A manual sync's snapshot of the same datasets, sync-YYYY-MM-DD-HHMM, apps
+# running; deleted once older than this.
+zfs_sync_keep_hours: 48
+# The frequent set: sanoid, autosnap_<time>_frequently, recursive.
+zfs_frequent_datasets: []
+# Minutes between frequent snapshots, and how many are kept.
+zfs_frequent_period: 60
+zfs_frequent_keep: 48
+# Borg reads each snapshot through <zfs_backup_mount_root>/<dataset>/@, a
+# path that stays the same every night (and cannot collide: @ is never part
+# of a dataset name).
+zfs_backup_mount_root: /mnt/backup

@@ -1,0 +1,5 @@
+# Reboot in the daily window when an update asks for it
+# (/run/reboot-required). Nexus never: booting needs its unlock passphrase.
+maintenance_reboot: false
+# How long a reboot may take before the host counts as failed.
+upgrade_reboot_timeout: 1200

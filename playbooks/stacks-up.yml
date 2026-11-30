@@ -1,0 +1,67 @@
+# Starts every stack on one host, first first, from the files already there,
+# and runs its health check. Nothing on any other host is touched. With
+# --stack (stacks_only), only those stacks (playbooks/stacks-down.yml).
+#
+#   infra-run stacks-up <host> [--stack <name>]...
+
+- name: Check the target
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check the target
+      ansible.builtin.import_tasks: tasks/target.yml
+
+- name: Stacks up
+  hosts: "{{ target | default('no-target-given') }}"
+  become: true
+  gather_facts: false
+  vars:
+    infra_stack_names: "{{ (stacks | default([]) + private_stacks | default([])) | map(attribute='name') | list }}"
+  tasks:
+    - name: Start every stack on this host and check its health
+      block:
+        - name: "Step: start"
+          ansible.builtin.set_fact:
+            infra_step: start
+
+        - name: Refuse a stack this host does not have
+          ansible.builtin.assert:
+            that: stacks_only | default([]) | reject('in', infra_stack_names) | list | length == 0
+            fail_msg: >-
+              {{ stacks_only | default([]) | reject('in', infra_stack_names) | join(', ') }}: not a stack of
+              {{ inventory_hostname }} ({{ infra_stack_names | join(', ') }}).
+            quiet: true
+
+        - name: Start every stack
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: up
+          vars:
+            stacks_promote: false
+          when: docker_enabled | default(true)
+
+        - name: "Step: health"
+          ansible.builtin.set_fact:
+            infra_step: health
+
+        - name: Health check
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: health
+          when: docker_enabled | default(true)
+
+        - name: Done
+          ansible.builtin.set_fact:
+            infra_status: ok
+
+      rescue:
+        - name: Note the failure
+          ansible.builtin.include_tasks: tasks/failed.yml
+
+        - name: Fail the host
+          ansible.builtin.fail:
+            msg: "Step {{ infra_step }} failed: {{ infra_failed_task }}: {{ infra_failed_message }}"
+
+      always:
+        - name: Record the result
+          ansible.builtin.include_tasks: tasks/result.yml

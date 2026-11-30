@@ -1,0 +1,66 @@
+# Stops every stack on one host, cleanly, last first: for a manual reboot.
+# Nothing on any other host is touched, so Technitium on Panda keeps
+# answering while Nexus restarts. Stacks no longer listed are left alone too.
+#
+#   infra-run stacks-down <host>
+#   (reboot; on Nexus, unlock it over SSH)
+#   infra-run stacks-up <host>
+#
+# With --stack (stacks_only), only those stacks: to roll back one stack's
+# datasets on Nexus, for example.
+#
+#   infra-run stacks-down nexus --stack immich
+#   (sudo zfs rollback ...)
+#   infra-run stacks-up nexus --stack immich
+
+- name: Check the target
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check the target
+      ansible.builtin.import_tasks: tasks/target.yml
+
+- name: Stacks down
+  hosts: "{{ target | default('no-target-given') }}"
+  become: true
+  gather_facts: false
+  vars:
+    infra_stack_names: "{{ (stacks | default([]) + private_stacks | default([])) | map(attribute='name') | list }}"
+  tasks:
+    - name: Stop every stack on this host
+      block:
+        - name: "Step: stop"
+          ansible.builtin.set_fact:
+            infra_step: stop
+
+        - name: Refuse a stack this host does not have
+          ansible.builtin.assert:
+            that: stacks_only | default([]) | reject('in', infra_stack_names) | list | length == 0
+            fail_msg: >-
+              {{ stacks_only | default([]) | reject('in', infra_stack_names) | join(', ') }}: not a stack of
+              {{ inventory_hostname }} ({{ infra_stack_names | join(', ') }}).
+            quiet: true
+
+        - name: Stop every stack
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: down
+          vars:
+            stacks_remove_unlisted: false
+          when: docker_enabled | default(true)
+
+        - name: Done
+          ansible.builtin.set_fact:
+            infra_status: ok
+
+      rescue:
+        - name: Note the failure
+          ansible.builtin.include_tasks: tasks/failed.yml
+
+        - name: Fail the host
+          ansible.builtin.fail:
+            msg: "Step {{ infra_step }} failed: {{ infra_failed_task }}: {{ infra_failed_message }}"
+
+      always:
+        - name: Record the result
+          ansible.builtin.include_tasks: tasks/result.yml

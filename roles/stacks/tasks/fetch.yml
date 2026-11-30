@@ -1,0 +1,61 @@
+# On Pi (playbooks/fetch.yml): fetches each stack repository the hosts in
+# fetch_targets use, once per repository and ref however many stacks use it,
+# into <stacks_repos_dir>/<stack_checkout>. A repository that cannot be
+# fetched keeps its last checkout, and the run carries on with it.
+
+- name: List the repositories to fetch, each once
+  ansible.builtin.set_fact:
+    # {checkout name: {repo, ref, users: [host/stack, ...]}}: names and URLs only.
+    stacks_fetch: >-
+      {%- set out = {} -%}
+      {%- for h in fetch_targets -%}
+      {%- for s in hostvars[h].stacks | default([]) + hostvars[h].private_stacks | default([]) -%}
+      {%- set key = s | stack_checkout -%}
+      {%- set users = out[key].users if key in out else [] -%}
+      {%- set _ = out.update({key: {'repo': s.repo, 'ref': s.ref | default('main'), 'users': users + [h ~ '/' ~ s.name]}}) -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Fetch each repository
+  ansible.builtin.git:
+    repo: "{{ item.value.repo }}"
+    version: "{{ item.value.ref }}"
+    dest: "{{ stacks_repos_dir }}/{{ item.key }}"
+    depth: 1
+    single_branch: true
+    force: true
+  loop: "{{ stacks_fetch | dict2items }}"
+  loop_control:
+    label: "{{ item.value.repo }}@{{ item.value.ref }} ({{ item.value.users | join(', ') }})"
+  register: stacks_fetched
+  ignore_errors: true
+  environment:
+    GIT_TERMINAL_PROMPT: "0"
+
+- name: Say what could not be fetched
+  ansible.builtin.debug:
+    msg: >-
+      Could not fetch: {{ stacks_fetched.results | selectattr('failed', 'defined') | selectattr('failed')
+      | map(attribute='item.value.repo') | join(', ') }}. Runs carry on with the last checkout of each.
+  when: stacks_fetched.results | selectattr('failed', 'defined') | selectattr('failed') | list | length > 0
+
+# Only after fetching for every host: a checkout no stack uses any more.
+- name: Remove checkouts no stack uses
+  when: stacks_fetch_all | default(false)
+  block:
+    - name: Find the checkouts
+      ansible.builtin.find:
+        paths: "{{ stacks_repos_dir }}"
+        file_type: directory
+        recurse: false
+        hidden: true
+      register: stacks_checkouts
+
+    - name: Remove the unused ones
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: >-
+        {{ stacks_checkouts.files | map(attribute='path')
+           | reject('in', stacks_fetch.keys() | map('regex_replace', '^', stacks_repos_dir ~ '/')) | list }}

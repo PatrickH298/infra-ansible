@@ -1,0 +1,23 @@
+#!/bin/bash
+# Before Ansible creates <dataset> with zfs create (no -p): checks that its
+# parent exists, that the new dataset would be mounted, and that nothing is
+# already at the path it would be mounted on (a dataset mounted over existing
+# files would hide them from the stacks). Prints that path.
+set -euo pipefail
+ds=${1:?usage: dataset-precheck <dataset>}
+parent=${ds%/*}
+if ! zfs list -H -o name "$parent" >/dev/null 2>&1; then
+  echo "$ds: its parent $parent does not exist; create it by hand" >&2
+  exit 1
+fi
+mp=$(zfs get -H -o value mountpoint "$parent")
+if [[ $mp != /* ]]; then
+  echo "$ds: its parent $parent has mountpoint=$mp, so $ds would not be mounted" >&2
+  exit 1
+fi
+target=${mp%/}/${ds##*/}
+if [[ -e $target && ! -d $target ]] || [[ -d $target && -n $(ls -A "$target") ]]; then
+  echo "$ds: $target already holds files; move them away, or create the dataset by hand" >&2
+  exit 1
+fi
+echo "$target"

@@ -1,0 +1,21 @@
+# Each host backs up to its own Borg repository on the Hetzner Storage Box,
+# through its own sub-account and SSH key, and keeps its last 30 archives.
+#
+# From infra-private: borg_repo (for example
+# ssh://u123456-sub1@u123456.your-storagebox.de:23/./borg), borg_known_hosts
+# (the Storage Box's host keys, as known_hosts lines), and in the vault
+# vault_borg_passphrase and vault_borg_ssh_key.
+borg_repo: ""
+borg_known_hosts: []
+borg_passphrase: "{{ vault_borg_passphrase }}"
+borg_ssh_key: "{{ vault_borg_ssh_key }}"
+
+# What to back up and what to leave out (borg patterns). Set per group or host.
+borg_paths: []
+borg_exclude: []
+borg_keep_last: 30
+borg_compression: zstd,3
+# Create the repository (repokey-blake2) if it does not exist yet.
+borg_init_if_missing: true
+# Archives are named <inventory name>-<time>; prune only touches those.
+borg_archive_prefix: "{{ inventory_hostname }}"

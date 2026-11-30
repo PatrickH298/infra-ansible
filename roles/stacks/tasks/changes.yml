@@ -1,0 +1,31 @@
+# For a sync: which stacks to deploy. A stack is deployed when its staged
+# files differ from the running ones, its secrets changed, or it is not
+# running. Sets stacks_to_deploy, in list order.
+
+- name: Compare each staged stack with the running one
+  ansible.builtin.command:
+    argv: >-
+      {{ ['rsync', '--archive', '--delete', '--checksum', '--dry-run', '--itemize-changes']
+         + (stacks_all | selectattr('name', 'eq', item) | map(attribute='preserve', default=[]) | first
+            | map('regex_replace', '^(.*)$', '--filter=P /\1') | list)
+         + [stacks_root ~ '/.next/' ~ item ~ '/', stacks_root ~ '/' ~ item ~ '/'] }}
+  loop: "{{ stacks_names }}"
+  register: stacks_diff
+  changed_when: false
+  check_mode: false
+
+- name: Check which stacks are running
+  ansible.builtin.command:
+    argv: [docker, compose, --project-name, "{{ item }}", ps, --status, running, --quiet]
+  loop: "{{ stacks_names }}"
+  register: stacks_running
+  changed_when: false
+  check_mode: false
+
+- name: Choose the stacks to deploy
+  ansible.builtin.set_fact:
+    stacks_to_deploy: >-
+      {{ stacks_names | select('in',
+           (stacks_diff.results | rejectattr('stdout', 'eq', '') | map(attribute='item') | list)
+           + (stacks_running.results | selectattr('stdout', 'eq', '') | map(attribute='item') | list)
+           + stacks_secrets_changed | default([])) | list }}

@@ -1,0 +1,40 @@
+# Every package from every configured repository, in the daily window only:
+# nothing updates packages between windows.
+
+- name: Remove unattended-upgrades (the daily window does all updates)
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: absent
+    purge: true
+
+- name: Remove the settings that scheduled unattended upgrades
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    # Today's cloud-infra host-bootstrap wrote these.
+    - /etc/apt/apt.conf.d/52unattended-upgrades-host
+    - /etc/apt/apt.conf.d/20auto-upgrades
+    - /etc/systemd/system/apt-daily.timer.d/10-host.conf
+    - /etc/systemd/system/apt-daily-upgrade.timer.d/10-host.conf
+  notify: Reload systemd
+
+- name: Upgrade every package
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: full
+    autoremove: true
+    purge: true
+    autoclean: true
+    # Keep local configuration files instead of waiting for an answer.
+    dpkg_options: force-confdef,force-confold
+  register: upgrade_result
+
+- name: Check whether an update needs a reboot
+  ansible.builtin.stat:
+    path: /run/reboot-required
+  register: upgrade_reboot_required
+
+- name: Note whether this host needs a reboot
+  ansible.builtin.set_fact:
+    upgrade_needs_reboot: "{{ upgrade_reboot_required.stat.exists }}"

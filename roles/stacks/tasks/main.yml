@@ -1,0 +1,4 @@
+# Nothing by default: playbooks pick the step with tasks_from.
+- name: Say which step to run
+  ansible.builtin.fail:
+    msg: "roles/stacks is used step by step: include it with tasks_from (validate, prepare, pull, down, up, health)."

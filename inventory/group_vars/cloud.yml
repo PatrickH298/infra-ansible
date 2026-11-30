@@ -1,0 +1,31 @@
+# The Lightsail VMs. Everything on them that must survive a rebuild lives on
+# the data disk at /srv; the system disk is rebuilt from the setup run.
+
+base_manage_hostname: true
+# cloud-init would otherwise reset the hostname and /etc/hosts on every boot.
+base_cloud_init: true
+# A little swap, so a memory spike slows the VM down instead of OOM-killing
+# Postgres.
+base_swap_size_mb: 2048
+
+data_disk_enabled: true
+
+# Docker never starts without the data disk: it would create empty volumes on
+# the system disk, and stacks would start on empty state.
+docker_requires_mounts:
+  - /srv
+  - /var/lib/docker/volumes
+
+# Without vault_root_password_hash, root's password is locked: there is no
+# console to log in at.
+users_lock_root: true
+# Lightsail's browser-based SSH trusts a certificate authority: turned off.
+sshd_disable_lightsail_ca: true
+
+maintenance_reboot: true
+
+# Apps stopped, the whole data disk.
+borg_paths:
+  - /srv
+borg_exclude:
+  - /srv/lost+found

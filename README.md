@@ -1,1 +1,479 @@
 # infra-ansible
+
+Ansible for every host: the two Lightsail VMs (Authentik and Bytebandit) and
+the machines at home (Panda, Nexus and Pi). Pi runs it:
+
+- daily at 05:00 Eastern, the maintenance run: update, back up, upgrade,
+  restart;
+- by hand, one host at a time: a sync, the setup of a new VM, stacks down and
+  up for a reboot.
+
+Terraform in [cloud-infra](https://github.com/PatrickH298/cloud-infra) creates
+the cloud resources. The compose repositories (traefik-crowdsec,
+authentik-server, ipvalet-personal-deployment and the rest) stay the source of
+truth for what each stack runs.
+
+This repository is public. Secrets and Nexus's private stacks live in
+**infra-private**, on Forgejo on Nexus ([its layout](examples/infra-private/README.md)).
+IP addresses are fine here.
+
+## Contents
+
+- [Layout](#layout)
+- [Hosts](#hosts)
+- [Runs](#runs)
+- [The daily run](#the-daily-run)
+- [Notifications and logs](#notifications-and-logs)
+- [Secrets](#secrets)
+- [Nexus storage](#nexus-storage)
+- [Backups](#backups)
+- [Pi](#pi)
+- [Taking over a host at home](#taking-over-a-host-at-home)
+- [A new or rebuilt cloud VM](#a-new-or-rebuilt-cloud-vm)
+- [Host keys](#host-keys)
+- [Tests and CI](#tests-and-ci)
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `inventory/hosts.yml` | The hosts and their addresses |
+| `inventory/group_vars/`, `host_vars/` | Settings: maintenance order, stacks per host, backups |
+| `playbooks/` | `daily`, `sync`, `setup`, `stacks-down`, `stacks-up`; `fetch` and `check`, which infra-run runs first |
+| `roles/` | `base`, `data_disk`, `docker`, `users`, `sshd`, `heartbeat`, `borg`, `zfs`, `upgrade`, `stacks`, `control` |
+| `bin/infra-run` | What Pi runs: order, dependencies, notifications ([Runs](#runs)) |
+| `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
+| `bootstrap/first-login.sh` | Creates the `admin` and `ansible` users on a host Ansible does not manage yet |
+| `files/` | Public files placed into stacks (ip-valet's client CA certificate) |
+| `examples/infra-private/` | infra-private's layout, without secrets |
+| `docs/firewall.md` | The connections the network must allow |
+| `tests/` | Unit tests, and an end-to-end test in Debian 13 containers |
+
+Each role's `defaults/main.yml` lists and explains its settings.
+[roles/stacks/README.md](roles/stacks/README.md) describes a stack's keys. A
+repository can hold one stack at its root, or several, one directory each
+(`path`).
+
+## Hosts
+
+| Order | Host | Address | Depends on | Backup | Reboots in the window |
+| --- | --- | --- | --- | --- | --- |
+| 1 | authentik | 18.217.128.50 | | Borg of `/srv`, apps stopped | When needed |
+| 2 | bytebandit | 3.150.102.119 | authentik (sign-in) | Borg of `/srv`, apps stopped | When needed |
+| 3 | panda | 10.10.10.2 (one of several VLANs) | | Borg of Docker volumes and `/home`, apps stopped | When needed |
+| 4 | nexus | 10.10.10.10 | panda (DNS) | Borg from ZFS snapshots | Never: Pushover says when |
+| 5 | pi | 10.10.40.45 | panda (DNS) | Borg of its own secrets | When needed, at the very end |
+
+Pi reaches every host by its IPv4 address in `inventory/hosts.yml`, never by
+name, so no run depends on Panda's DNS. The hosts at home also have IPv6
+addresses, but they are not static and are not used inside the LAN. The order
+and dependencies are `maintenance_order` in `inventory/group_vars/all.yml`.
+
+Nexus and Pi resolve names through Technitium on Panda, at 10.10.10.2. That is
+how Pi finds Forgejo, `forgejo.holderhub.net`, which must have only an A record
+there, so git reaches it over IPv4. Panda itself resolves through the router.
+
+### Network
+
+[docs/firewall.md](docs/firewall.md) lists every connection the network must
+allow for these hosts: Pi to each host, DNS, Forgejo, Borg, updates, and
+people's own access.
+
+Every host has two login users, both keys only with passwordless sudo:
+
+- `admin`, for manual maintenance (the keys in ssh-pubkeys'
+  `current-workstations/`);
+- `ansible`, for every run (Pi's key, `automation/`).
+
+Ansible creates `admin` and `ansible` where they are missing (uids 1500 and
+1501, a group of the same name, no password). An account that exists already
+keeps its uid, gid, groups, shell and password. Ansible only adds it to `sudo`.
+
+Every other login account, such as a personal account on Nexus, has its
+password locked and nothing else changed. It can still log in over SSH with
+the keys in its own `~/.ssh/authorized_keys`.
+
+Root can never log in over SSH. Its password, for the console, is
+`vault_root_password_hash` from the vault, the same on every host
+([examples/infra-private](examples/infra-private/README.md#roots-password)).
+Without one, root's password is locked on the cloud VMs and left as it is at
+home.
+
+## Runs
+
+On Pi, as any user with sudo (infra-run switches to `ansible`):
+
+```bash
+infra-run daily                # every host, in order (the timer runs this)
+infra-run daily --check        # what the daily run would change, changing nothing
+infra-run daily panda          # one host's daily run, no notifications
+infra-run sync nexus           # deploy what changed on one host
+infra-run sync nexus --check   # what a sync would change
+infra-run setup bytebandit     # set up a new or rebuilt cloud VM
+infra-run stacks-down nexus    # stop every stack on one host
+infra-run stacks-up nexus      # start them again and check their health
+infra-run stacks-down nexus --stack immich   # only that stack (repeat --stack for more)
+infra-run status               # how the last runs went
+infra-run notify-test          # a test Pushover and healthchecks.io pings
+```
+
+Every command first updates Pi's checkouts of infra-ansible and infra-private
+(`git pull --ff-only`). If that fails, it carries on with the checkouts it has.
+It installs the pinned Ansible and collections when `requirements.txt` or
+`requirements.yml` changed, and checks the inventory (`playbooks/check.yml`).
+Then it fetches the stack repositories and ssh-pubkeys (`playbooks/fetch.yml`).
+
+Every playbook acts on exactly one host: `-e target=<host>`, which infra-run
+passes. A group, a pattern or no target is refused, so a run never stops
+stacks on a host nobody named. Stopping Nexus's stacks for a reboot leaves
+Technitium on Panda running.
+
+**Sync**, one host:
+1. refresh the SSH keys;
+2. on Nexus, snapshot first (`sync-YYYY-MM-DD-HHMM`, apps running, deleted
+   after 48 hours);
+3. stage every stack;
+4. deploy only the stacks whose files or secrets changed, or that are not
+   running, and take down stacks no longer listed.
+
+A sync never upgrades, backs up or reboots.
+
+**Reboot a host by hand**: `infra-run stacks-down <host>`, reboot (on Nexus,
+unlock it over SSH through dropbear), then `infra-run stacks-up <host>`.
+`stacks-down` and `stacks-up` only stop and start what is deployed; they never
+change it. With `--stack`, they act on those stacks alone: to roll back one
+stack's datasets on Nexus ([Nexus storage](#nexus-storage)).
+
+## The daily run
+
+From 05:00 America/New_York (`infra-daily.timer` on Pi), Pi first fetches
+every repository while Panda's DNS is still up. Then each host in turn:
+
+1. **configure**: re-apply every role, so a host that drifts is put back;
+2. **stage** the next version of each stack next to the running one, and
+   **pull** its images, while the stacks still run;
+3. **stop** every stack, last first;
+4. **backup**: Borg with the apps stopped. On Nexus, a recursive ZFS snapshot
+   instead;
+5. **upgrade** every package from every repository (`apt full-upgrade`,
+   `autoremove --purge`, `autoclean`), then **reboot** if an update asks for
+   it (never Nexus; Pi at the very end of the run);
+6. **start** every stack, first first, and wait until each is healthy;
+7. **health**: every container healthy (one-shot containers exited 0). On
+   Panda, Pi also asks Technitium a DNS query;
+8. on Nexus, **Borg from the snapshot**, apps running.
+
+Images are pulled before the stop, so the downtime covers only the backup or
+snapshot, the upgrade and any reboot. Nothing updates packages between windows:
+unattended-upgrades is removed.
+
+When something fails:
+
+- **A failed Borg backup** skips the upgrade and reboot. The apps start, a
+  Pushover says so, and the host still counts as healthy.
+- **Any other failure** after the stop starts the stacks again, then fails the
+  host. A Pushover says which step failed. The hosts that depend on it are
+  skipped (Bytebandit after Authentik, Nexus and Pi after Panda); the others
+  carry on.
+
+## Notifications and logs
+
+Pushover, end-to-end encrypted, carries only what needs you to act, and only
+from the daily run:
+- a host failed a step or its health check (and which hosts were skipped);
+- a host was unreachable;
+- a Borg backup failed;
+- a host needs a reboot that Ansible will not do (Nexus).
+
+`bin/pushover_e2ee.py` encrypts the message, title, url and url_title fields
+with Pushover's scheme (gzip, AES-256-CBC, HMAC-SHA256, base64) and sends
+`encrypted=1`. A notification that cannot be sent is queued and retried at the
+end of the run and at the start of the next one. This covers the time when
+Panda's DNS is down.
+
+healthchecks.io catches what cannot report itself:
+- every host pings its own check every 5 minutes (roles/heartbeat; set the
+  check to a 5-minute period and 10 minutes' grace);
+- the daily run pings two checks of its own, on separate endpoints: *run
+  started* as it begins and *run finished* as it ends, whatever the hosts'
+  results.
+
+Both daily-run checks are expected at 05:00 Eastern. A start with no finish
+means a run that never ended gracefully. Set each check's grace period on
+healthchecks.io to how late its ping may be.
+
+Everything else goes to Pi's journal, as structured `key=value` lines:
+
+```bash
+journalctl -t infra-run --since today      # infra-run's own events, every run
+journalctl -u infra-daily.service -n 200    # the daily run, Ansible's output included
+```
+
+Each run's per-host results are in `~/.cache/infra/runs/` (`infra-run status`).
+
+## Secrets
+
+Secrets live in an Ansible Vault in infra-private, encrypted with a random key
+file on Pi (`~/.config/infra/vault-key`). Ansible writes them where the stacks
+expect them (each stack's `secrets`), with the owners and modes the stack
+READMEs give, in `no_log` tasks. [examples/infra-private](examples/infra-private/README.md)
+lists every vault variable.
+
+Two things cannot be in the vault, because Pi needs them to open it: the vault
+key and Pi's Forgejo token (`~/.git-credentials`). They live on Pi only.
+Pi's Borg backup holds them, and they need an offline copy too.
+
+## Nexus storage
+
+Two sets of ZFS snapshots, both recursive, configured in
+`inventory/host_vars/nexus.yml`:
+
+| Set | Taken by | When | Datasets | Kept |
+| --- | --- | --- | --- | --- |
+| `maint-YYYY-MM-DD` (`-2`, `-3`… for another run that day) | Ansible | Daily window, apps stopped | `hddpool/encrypted-parent/group-replicated`, `nvmepool/encrypted-parent`, `nvmepool/ROOT`, `nvmepool/home` | 30 |
+| `autosnap_…_frequently` | sanoid | Every 60 minutes | `hddpool`, `nvmepool/encrypted-parent` | 48 |
+| `sync-YYYY-MM-DD-HHMM` | Ansible | Before a manual sync, apps running | The maintenance datasets | 48 hours |
+
+- One `zfs snapshot -r` per pool takes all of that pool's maintenance datasets
+  at the same instant. ZFS cannot take two pools in one command, and the apps
+  are stopped, so nothing changes between the two. sanoid's
+  `recursive = zfs` takes each frequent dataset and everything inside it the
+  same way.
+- sanoid prunes only its own snapshots and Ansible only `maint-` and `sync-`.
+  Ansible writes the whole `/etc/sanoid/sanoid.conf`. Every other sanoid
+  snapshot type is 0, which also prunes existing sanoid hourly or daily
+  snapshots of those datasets.
+- Borg reads each maintenance snapshot through
+  `/mnt/backup/<dataset>/@`: the path stays the same every night, so Borg
+  skips unchanged files. `@` can never be part of a dataset name, so these
+  paths cannot collide.
+- Ansible never reboots Nexus: booting needs the unlock passphrase, entered
+  over SSH (dropbear in the initramfs).
+
+Each stack's named volumes are binds to datasets of its own, under
+`nvmepool/encrypted-parent/docker-volumes/<stack>`, and to
+`hddpool/encrypted-parent/group-replicated` for data worth an off-site copy.
+Data elsewhere under `hddpool/encrypted-parent` gets the hourly snapshots only,
+not Borg, on purpose. "Compose Stacks for infra-ansible" (a doc beside the
+design) describes the layout.
+
+Each stack lists its datasets in its inventory entry
+([roles/stacks/README.md](roles/stacks/README.md#datasets)):
+- **Its own datasets** (`datasets`): Ansible creates them if missing, and
+  never changes one that exists, so the datasets made by hand before the
+  takeover are used as they are.
+- **Shared ones** (`shared_datasets`): always created by hand. A run stops
+  before anything is stopped if one is missing.
+
+`infra-run daily --check nexus` lists the datasets a run would create: none,
+once every name in the inventory matches the datasets on Nexus.
+
+Docker's own networks keep out of 172.18.0.0/16, where each network that needs
+static addresses gets a /24 of its own (`docker_daemon_extra` in
+`host_vars/nexus.yml`).
+
+**Rolling back one stack:**
+
+```bash
+infra-run stacks-down nexus --stack immich
+```
+
+```bash
+sudo zfs rollback -r nvmepool/encrypted-parent/docker-volumes/immich@maint-2026-12-01
+```
+
+(By hand: Ansible never rolls back.)
+
+```bash
+infra-run stacks-up nexus --stack immich
+```
+
+- A `maint-` snapshot was taken with every app stopped: the safe point for a
+  database. Hourly and `sync-` snapshots were taken with the apps running.
+- `-r` destroys the dataset's snapshots newer than that one. Ansible's next
+  snapshot never reuses a name a rollback removed from a dataset. Its pruning
+  also reaches every dataset inside the listed ones.
+- A dataset several stacks share (documents, media) rolls back for all of them:
+  name each with `--stack`.
+
+## Backups
+
+Every host backs up daily to its own Borg repository on the Hetzner Storage
+Box, through its own sub-account and SSH key, and keeps its last 30 archives.
+
+- Archives are named `<host>-<time>`.
+- After each backup the host prunes (`borg prune --keep-last 30`) and compacts.
+- Repositories are created (`repokey-blake2`) if missing.
+- Postgres data directories are backed up as files with the apps stopped, so
+  there is no `pg_dump`. A restore needs the same Postgres major version.
+- Storage Box snapshots, from the main account, protect against a host
+  deleting its own backups.
+
+On any host:
+
+```bash
+sudo borg-run list
+```
+
+```bash
+sudo borg-run extract ::<archive> <path>
+```
+
+`borg-run` is borg with that host's repository settings (`/etc/borg/env`,
+root only).
+
+## Pi
+
+Raspberry Pi OS Lite (Debian 13). The daily run maintains Pi like the other
+hosts, last, with `ansible_connection: local`; roles/control keeps infra-run,
+its timer and its notification settings. Layout, in `/home/ansible`:
+
+| Path | What | Where it comes from |
+| --- | --- | --- |
+| `infra-ansible/`, `infra-private/` | The two checkouts | Cloned once by hand |
+| `.ssh/id_ed25519` | Pi's Ansible key; the public half is in ssh-pubkeys `automation/` | Made once by hand |
+| `.config/infra/vault-key` | The vault key | Made once by hand; offline copy |
+| `.git-credentials` | Pi's Forgejo token, for infra-private and the private stacks | Made once by hand; offline copy |
+| `.config/infra/notify.json` | Pushover and healthchecks.io settings | roles/control, from the vault |
+| `.cache/infra/` | venv, collections, stack checkouts, staged stacks, run results | infra-run |
+
+### Setting up Pi
+
+Once, on a fresh Raspberry Pi OS Lite. As the user you log in with:
+
+```bash
+sudo apt-get install -y git python3-venv python3-yaml python3-cryptography rsync bind9-dnsutils
+```
+
+```bash
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/PatrickH298/infra-ansible/main/bootstrap/first-login.sh)"
+```
+
+(Read the script first: it creates `admin` and `ansible` with keys from
+ssh-pubkeys.) Then as `ansible`:
+
+```bash
+sudo -iu ansible
+```
+
+```bash
+ssh-keygen -t ed25519 -N '' -C pi-ansible -f ~/.ssh/id_ed25519 && cat ~/.ssh/id_ed25519.pub
+```
+
+Add that public key to ssh-pubkeys as `automation/pi-ansible.pub`, then:
+
+```bash
+git clone https://github.com/PatrickH298/infra-ansible ~/infra-ansible
+```
+
+Pi resolves Forgejo through Technitium. So first, point Pi's DNS at Panda,
+10.10.10.2, and nothing else: no resolver the router hands out, over IPv4 or
+IPv6, which would not know Forgejo's name. Then:
+
+```bash
+git config --global credential.helper store && git clone https://forgejo.holderhub.net/<owner>/infra-private ~/infra-private
+```
+
+The clone asks for the Forgejo user and token once and stores them in
+`~/.git-credentials`. Put the vault key in `~/.config/infra/vault-key` (mode
+0600), then run Pi's own daily run once, which installs everything else:
+
+```bash
+python3 ~/infra-ansible/bin/infra-run daily pi
+```
+
+From then on, `infra-run` is on the PATH and the timer runs the daily run.
+
+## Taking over a host at home
+
+Panda and Nexus are taken over in place:
+
+1. On the host, as root: `bootstrap/first-login.sh` (above), which creates
+   `ansible` with Pi's key.
+2. From Pi, log in once and check the host key's fingerprint against the
+   host's own (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` there):
+
+   ```bash
+   sudo -u ansible ssh ansible@<address> true
+   ```
+
+3. Fill in the host's address in `inventory/hosts.yml`, its stacks in
+   `host_vars/` (Nexus's in infra-private), and its vault entries.
+4. See what the daily run would change, and read the diff (Docker's settings,
+   sshd, users, sanoid on Nexus):
+
+   ```bash
+   infra-run daily --check panda
+   ```
+
+5. Then for real, in a quiet moment: `infra-run daily panda`.
+
+Stacks move to `/opt/stacks/<name>` with the same Compose project names, so
+named volumes carry over. A stack whose compose file keeps state in relative
+paths beside it needs those paths moved, or listed under `preserve`.
+
+A project running under a name other than its inventory name keeps running:
+Ansible manages projects by their inventory names only. Take it down by hand
+before Ansible's first run there (`docker compose -p <old name> down`). On
+Nexus this matters most: a bind volume keeps its data under any project name,
+so the old and the new containers would share the same data. Every run lists
+the projects it does not manage in its output.
+
+## A new or rebuilt cloud VM
+
+cloud-infra's minimal `user_data` creates both users with their keys at first
+boot; everything else is the setup run. After the Terraform apply:
+
+```bash
+infra-run setup bytebandit
+```
+
+It forgets the VM's old host key and accepts the new one ([Host keys](#host-keys)).
+Then it sets up:
+- the data disk (mounted by label, formatted only if blank);
+- users and SSH;
+- Docker from Docker's repository;
+- swap and the Borg client;
+- every update;
+- the stacks.
+
+A rebuilt VM comes back from its data disk.
+
+## Host keys
+
+Daily runs and syncs never accept a changed SSH host key: Pi's known_hosts
+must match. `infra-run setup` is the only command that replaces a host's key,
+because a rebuilt VM has a new one. For a host at home, check the key by hand
+once ([Taking over a host at home](#taking-over-a-host-at-home)).
+
+## Tests and CI
+
+```bash
+python3 -m unittest discover -s tests -p 'test_*.py'
+```
+
+```bash
+tests/run.sh
+```
+
+- **Unit tests**: Pushover's encryption (cross-checked with openssl),
+  infra-run's ordering, the stack-list check and key collection.
+- **The end-to-end test**: three Debian 13 containers running systemd and
+  Docker (a cloud VM, a host at home and Pi), plus a Borg server. infra-run
+  drives them from the machine running the test. It checks:
+  - setup and the daily run;
+  - a sync that deploys only what changed;
+  - stacks down and up on one host;
+  - a failed host skipping its dependents, with an encrypted Pushover;
+  - a failed backup skipping the upgrade;
+  - a removed stack being taken down;
+  - check mode changing nothing;
+  - an empty key list being refused.
+
+CI (`.github/workflows/ci.yml`) runs yamllint, ansible-lint (production
+profile), shellcheck, actionlint, zizmor, the unit tests, `playbooks/check.yml`
+against the real inventory, and the end-to-end test. The ZFS helper is tested
+separately on the runner with file-backed pools.
+
+Renovate keeps ansible-core, the collections, the CI tools and the Actions
+pinned and current. Nothing merges itself.

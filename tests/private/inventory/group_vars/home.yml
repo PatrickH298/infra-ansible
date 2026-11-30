@@ -1,0 +1,3 @@
+# The hosts at home get a root password from the vault (the test's hash of
+# "test root password"); authentik, with none, has root locked.
+vault_root_password_hash: '$6$testsalt$iDm9M6k1..k18h3bDI5Jjs3A0hOQ6J2VV3GjMHIrf5FkLm3A8JXUSgBFu9kuWvLkSDKXeaGAdG6VRJ6D3ijen.'

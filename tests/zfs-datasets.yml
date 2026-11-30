@@ -1,0 +1,37 @@
+# The stacks role's dataset step (roles/stacks/tasks/datasets.yml) against
+# tests/zfs.sh's pools, on this machine. tests/zfs.sh runs it, before and
+# after setting up what it checks.
+- name: A stack's datasets
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    stacks: []
+    private_stacks:
+      - name: app
+        repo: file:///unused
+        datasets:
+          # New: created, with its property, and its directories.
+          - name: zt-nvme/enc/vols/app
+            properties:
+              recordsize: 16K
+            dirs:
+              - db
+              - path: cache
+                owner: "1000"
+                mode: "0750"
+          # Made by hand before: used as it is.
+          - name: zt-nvme/enc/vols/existing
+            properties:
+              recordsize: 16K
+            dirs:
+              - data
+        shared_datasets:
+          - name: zt-hdd/group
+            dirs:
+              - app
+  tasks:
+    - name: The stacks' datasets
+      ansible.builtin.include_role:
+        name: stacks
+        tasks_from: datasets

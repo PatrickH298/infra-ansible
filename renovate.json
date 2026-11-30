@@ -1,0 +1,31 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Nothing merges itself: Pi runs main every morning. Every update waits for review.",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "labels": ["dependencies"],
+  "pip_requirements": {
+    "enabled": false
+  },
+  "pip-compile": {
+    "managerFilePatterns": ["/^requirements\\.txt$/", "/^ci/requirements\\.txt$/"]
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"]
+  },
+  "packageRules": [
+    {
+      "description": "What Pi runs Ansible with: ansible-core in requirements.txt and the collections in requirements.yml",
+      "matchFileNames": ["requirements.txt", "requirements.in", "requirements.yml"],
+      "groupName": "Ansible"
+    },
+    {
+      "description": "CI-only tooling and the test images cannot affect the hosts: one grouped pull request",
+      "matchFileNames": [".github/workflows/**", "ci/**", "tests/**"],
+      "groupName": "CI tooling"
+    }
+  ]
+}

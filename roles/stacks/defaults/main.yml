@@ -1,0 +1,35 @@
+# The Docker Compose stacks of a host: roles/stacks/README.md explains the
+# keys of each entry. stacks is set in this repository's host_vars,
+# private_stacks in infra-private's; both run, stacks first.
+stacks: []
+private_stacks: []
+
+# Each stack runs from <stacks_root>/<name>, its Compose project name. The
+# next version is staged in <stacks_root>/.next/<name> while the current one
+# still runs.
+stacks_root: /opt/stacks
+stacks_wait_timeout: 600
+# Seconds each container gets to stop cleanly before it is killed.
+stacks_stop_timeout: 120
+
+# The health check, after starting: every container running and healthy (or
+# finished successfully, for one-shot containers), retried this many times
+# this many seconds apart.
+stacks_health_retries: 30
+stacks_health_delay: 10
+# DNS queries Pi sends to this host's address (Panda's Technitium); each must
+# get an answer. [{name: deb.debian.org, type: A}]
+stacks_health_dns_queries: []
+
+# On Pi: the checkouts, one per repository and ref (playbooks/fetch.yml), and
+# the staged trees sent to the host.
+stacks_repos_dir: "{{ infra_cache_dir }}/repos/stacks"
+stacks_stage_dir: "{{ infra_cache_dir }}/stage/{{ inventory_hostname }}"
+
+# Both lists together, templated only when used: secrets inside them stay in
+# no_log tasks.
+stacks_all: "{{ stacks + private_stacks }}"
+stacks_names: "{{ stacks_all | map(attribute='name') | list }}"
+# The stacks stacks down and stacks up act on: stacks_only (infra-run's
+# --stack) in list order, or all of them.
+stacks_selected: "{{ stacks_names | select('in', stacks_only) | list if stacks_only is defined else stacks_names }}"

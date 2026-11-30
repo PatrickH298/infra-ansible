@@ -1,0 +1,9 @@
+# A container standing in for Pi: managed over SSH here, so the control role
+# is tested without the test's control node rebooting itself.
+stacks: []
+docker_enabled: false
+maintenance_reboot: false
+maintenance_reboot_last: true
+borg_paths:
+  - "{{ control_home }}/.config/infra"
+  - "{{ control_home }}/.ssh"

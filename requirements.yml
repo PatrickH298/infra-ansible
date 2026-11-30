@@ -1,0 +1,9 @@
+# Ansible collections the roles use, pinned. Renovate updates them; infra-run
+# installs them on Pi when this file changes.
+collections:
+  - name: ansible.posix
+    version: 2.2.2
+  - name: community.docker
+    version: 5.4.1
+  - name: community.general
+    version: 14.0.1

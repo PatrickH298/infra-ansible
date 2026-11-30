@@ -1,0 +1,10 @@
+# ansible-lint settings (CI runs it).
+profile: production
+exclude_paths:
+  - .github/
+  - examples/
+skip_list:
+  # stacks, private_stacks and maintenance_reboot are inventory settings
+  # several roles and playbooks read, so they are not prefixed with one
+  # role's name.
+  - var-naming[no-role-prefix]

@@ -1,0 +1,13 @@
+# Every playbook acts on exactly one host, named with -e target=<host>
+# (infra-run does this). A group, a pattern or nothing at all is refused, so
+# a run can never take down stacks on hosts nobody named.
+- name: Refuse anything but exactly one host
+  ansible.builtin.assert:
+    that:
+      - target is defined
+      - target is string
+      - target in groups['all']
+    fail_msg: >-
+      Name exactly one host with -e target=<host> (one of {{ groups['all'] | join(', ') }}),
+      or use infra-run, which does.
+    quiet: true

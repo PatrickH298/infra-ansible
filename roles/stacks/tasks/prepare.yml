@@ -1,0 +1,123 @@
+# Stages the next version of every stack while the current one keeps running:
+# Pi builds each stack's tree from its checkout (fetched by
+# playbooks/fetch.yml) and the files the inventory places into it, then sends
+# all of them to <stacks_root>/.next/ on the host. The host's directories and
+# secrets for the stacks are written here too.
+#
+# Sets stacks_secrets_changed: the stacks whose secrets changed.
+
+- name: Read the docker group's id
+  ansible.builtin.getent:
+    database: group
+    key: docker
+  when: stacks_names | length > 0
+
+- name: Build each stack's tree on Pi
+  delegate_to: localhost
+  become: false
+  block:
+    - name: Create the stage directory
+      ansible.builtin.file:
+        path: "{{ stacks_stage_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Find stacks staged earlier
+      ansible.builtin.find:
+        paths: "{{ stacks_stage_dir }}"
+        file_type: directory
+        recurse: false
+        hidden: true
+      register: stacks_staged
+
+    - name: Forget stacks no longer listed
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ stacks_staged.files | map(attribute='path') | reject('in', stacks_names | map('regex_replace', '^', stacks_stage_dir ~ '/')) | list }}"
+
+    - name: Build each stack
+      ansible.builtin.include_tasks: prepare_stack.yml
+      loop: "{{ stacks_names }}"
+      loop_control:
+        loop_var: stack_name
+
+- name: Create the stacks directory
+  ansible.builtin.file:
+    path: "{{ stacks_root }}/.next"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Send the staged stacks to the host
+  ansible.posix.synchronize:
+    src: "{{ stacks_stage_dir }}/"
+    dest: "{{ stacks_root }}/.next/"
+    archive: true
+    delete: true
+    checksum: true
+    owner: false
+    group: false
+    # synchronize connects as Pi's user; on Pi itself it is local.
+    use_ssh_args: true
+
+- name: The stacks' datasets
+  ansible.builtin.include_tasks: datasets.yml
+
+# A stack still running under another project name (before the takeover of a
+# host at home) would share its data with the one Ansible starts: bind
+# volumes keep their data whatever the project is called. Say so.
+- name: Find the Compose projects running here
+  ansible.builtin.command:
+    argv: [docker, compose, ls, --format, json]
+  register: stacks_ls
+  changed_when: false
+  check_mode: false
+
+- name: Warn about projects Ansible does not manage
+  ansible.builtin.debug:
+    msg: >-
+      Running here, not managed by Ansible: {{ stacks_unmanaged | join(', ') }}. If one of them is a stack
+      under an old project name, take it down by hand (docker compose -p <name> down) before Ansible starts
+      the stack under its new name.
+  vars:
+    stacks_unmanaged: >-
+      {{ stacks_ls.stdout | default('[]', true) | from_json
+         | rejectattr('Name', 'in', stacks_names)
+         | rejectattr('ConfigFiles', 'search', '^' ~ stacks_root ~ '/')
+         | map(attribute='Name') | list }}
+  when: stacks_unmanaged | length > 0
+
+- name: Create the stacks' host directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.group | default('root') }}"
+    mode: "{{ item.mode | default('0700') }}"
+  loop: "{{ stacks_all | map(attribute='host_dirs', default=[]) | flatten }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Write the stacks' secrets
+  ansible.builtin.copy:
+    dest: "{{ item.1.path }}"
+    content: "{{ item.1.content }}"
+    owner: "{{ item.1.owner | default('root') }}"
+    group: "{{ item.1.group | default('root') }}"
+    mode: "{{ item.1.mode | default('0400') }}"
+  loop: "{{ stacks_all | subelements('secrets', skip_missing=true) }}"
+  register: stacks_secrets_written
+  no_log: true
+  diff: false
+
+- name: Note which stacks' secrets changed
+  ansible.builtin.set_fact:
+    stacks_secrets_changed: >-
+      {{ stacks_secrets_written.results | default([]) | selectattr('changed')
+         | map(attribute='item.0.name') | unique | list }}
+
+- name: Note that the stacks are staged
+  ansible.builtin.set_fact:
+    stacks_staged: true

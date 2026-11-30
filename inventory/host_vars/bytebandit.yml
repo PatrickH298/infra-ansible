@@ -1,0 +1,94 @@
+# The ip-valet VM (Lightsail, cloud-infra's "ip-valet"), serving
+# bytebandit.holderhub.net.
+#
+# stacks: what runs here, started in this order and stopped in reverse.
+# roles/stacks/README.md explains every key.
+
+stacks:
+  - name: ingress
+    repo: https://github.com/PatrickH298/traefik-crowdsec
+    ref: main
+    wait_timeout: 600
+    # traefik-crowdsec's .env.example explains every setting.
+    env: |
+      # The wildcard certificate for holderhub.net and *.holderhub.net through
+      # Cloudflare DNS-01, and compose.override.yaml last: the networks Traefik
+      # shares with ip-valet's services.
+      COMPOSE_FILE=compose.yaml:overlays/acme-dns-cloudflare.yaml:compose.override.yaml
+      ACME_DNS_DOMAIN=holderhub.net
+      # ip-valet's API only accepts client certificates from ip-valet's CA.
+      MTLS_CLIENT_CAS=ipvalet
+    files:
+      # Always the networks of the ip-valet compose file being deployed.
+      - path: compose.override.yaml
+        stack: ip-valet
+        src: ingress/compose.override.yaml
+      # ip-valet's client CA certificate (public; its key never leaves your
+      # machine). ipvalet-personal-deployment's README, "Client certificates".
+      - path: traefik/client-ca/ipvalet.pem
+        src: files/bytebandit/ipvalet-client-ca.pem
+      - path: secrets/cf_dns_api_token
+        link: /srv/secrets/ingress/cf_dns_api_token
+    host_dirs:
+      - path: /srv/secrets
+        mode: "0700"
+      - path: /srv/secrets/ingress
+        mode: "0700"
+    secrets:
+      # Cloudflare token for this VM only: Zone / Zone / Read and
+      # Zone / DNS / Edit on holderhub.net.
+      - path: /srv/secrets/ingress/cf_dns_api_token
+        owner: 65532
+        group: 65532
+        content: "{{ vault_cloudflare_dns_token }}"
+
+  - name: ip-valet
+    repo: https://github.com/PatrickH298/ipvalet-personal-deployment
+    ref: main
+    wait_timeout: 600
+    # ipvalet-personal-deployment's README, "Secrets": one directory per
+    # service, owned by the user it runs as. sso-web's rules are not here:
+    # they live in /srv/ip-valet/config/sso-web/rules.conf on the data disk.
+    host_dirs:
+      - path: /srv/secrets
+        mode: "0700"
+      - path: /srv/secrets/ip-valet
+        mode: "0711"
+      - path: /srv/secrets/ip-valet/postgres
+        owner: 70
+        group: 70
+        mode: "0500"
+      - path: /srv/secrets/ip-valet/api
+        owner: 65532
+        group: 65532
+        mode: "0500"
+      - path: /srv/secrets/ip-valet/sso-web
+        owner: 65532
+        group: 65532
+        mode: "0500"
+      - path: /srv/secrets/ip-valet/outpost
+        owner: 1000
+        group: 1000
+        mode: "0500"
+    secrets:
+      # The database password must keep matching the database.
+      - path: /srv/secrets/ip-valet/postgres/password
+        owner: 70
+        group: 70
+        content: "{{ vault_ipvalet_postgres_password }}\n"
+      - path: /srv/secrets/ip-valet/api/database-url
+        owner: 65532
+        group: 65532
+        content: "postgres://ipvalet:{{ vault_ipvalet_postgres_password }}@postgres:5432/ipvalet?sslmode=disable\n"
+      - path: /srv/secrets/ip-valet/sso-web/api-key
+        owner: 65532
+        group: 65532
+        content: "{{ vault_ipvalet_sso_web_api_key }}\n"
+      - path: /srv/secrets/ip-valet/sso-web/oidc-client-secret
+        owner: 65532
+        group: 65532
+        content: "{{ vault_ipvalet_sso_web_oidc_client_secret }}\n"
+      - path: /srv/secrets/ip-valet/outpost/token
+        owner: 1000
+        group: 1000
+        content: "{{ vault_ipvalet_outpost_token }}\n"

@@ -1,0 +1,16 @@
+#!/bin/bash
+# Prints the SSH public keys in <dir>/*.pub, one per line, after checking that
+# sshd would accept every one of them. Fails, printing nothing, when the
+# directory holds no key or a line that is not a valid public key: a bad
+# commit to ssh-pubkeys must never replace the keys already installed.
+set -euo pipefail
+shopt -s nullglob
+dir=${1:?usage: collect-keys <dir>}
+files=("$dir"/*.pub)
+((${#files[@]})) || { echo "no *.pub files in $dir" >&2; exit 3; }
+keys=$(cat "${files[@]}" | tr -d '\r' | grep -vE '^[[:space:]]*(#|$)' || true)
+count=$(grep -c . <<<"$keys" || true)
+((count > 0)) || { echo "no keys in $dir/*.pub" >&2; exit 3; }
+fingerprints=$(ssh-keygen -l -f /dev/stdin <<<"$keys") || { echo "a line in $dir/*.pub is not a valid public key" >&2; exit 4; }
+(($(grep -c . <<<"$fingerprints") == count)) || { echo "a line in $dir/*.pub is not a valid public key" >&2; exit 4; }
+printf '%s\n' "$keys"

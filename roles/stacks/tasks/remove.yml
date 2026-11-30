@@ -1,0 +1,22 @@
+# Takes down the stacks no longer listed (for a sync; the daily run does it
+# in down.yml). Their named volumes and data stay.
+
+- name: Find the stacks deployed here
+  ansible.builtin.find:
+    paths: "{{ stacks_root }}"
+    file_type: directory
+    recurse: false
+  register: stacks_deployed
+
+- name: Take down each stack no longer listed
+  ansible.builtin.command:
+    argv: [docker, compose, --project-name, "{{ item }}", down, --remove-orphans, --timeout, "{{ stacks_stop_timeout }}"]
+    chdir: "{{ stacks_root }}/{{ item }}"
+  loop: "{{ stacks_deployed.files | map(attribute='path') | map('basename') | reject('in', stacks_names) | list }}"
+  changed_when: true
+
+- name: Remove their files
+  ansible.builtin.file:
+    path: "{{ stacks_root }}/{{ item }}"
+    state: absent
+  loop: "{{ stacks_deployed.files | map(attribute='path') | map('basename') | reject('in', stacks_names) | list }}"

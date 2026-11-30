@@ -1,0 +1,16 @@
+# Reboot when an update asked for it, on hosts that may reboot in the window.
+# The stacks are stopped at this point, and Docker starts none of them at
+# boot: the run starts them after the reboot.
+
+- name: Reboot for updates
+  ansible.builtin.reboot:
+    msg: "Ansible: reboot for updates in the daily window"
+    reboot_timeout: "{{ upgrade_reboot_timeout }}"
+  when:
+    - upgrade_needs_reboot | default(false)
+    - maintenance_reboot
+
+- name: Note the reboot
+  ansible.builtin.set_fact:
+    upgrade_rebooted: "{{ upgrade_needs_reboot | default(false) and maintenance_reboot }}"
+    upgrade_needs_reboot: "{{ upgrade_needs_reboot | default(false) and not maintenance_reboot }}"

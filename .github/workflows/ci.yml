@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Nothing by default; each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the tools (versions and hashes pinned in ci/requirements.txt)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lint"
+          "$RUNNER_TEMP/lint/bin/pip" install --quiet --require-hashes -r ci/requirements.txt
+          echo "$RUNNER_TEMP/lint/bin" >> "$GITHUB_PATH"
+
+      - name: Install the collections (pinned in requirements.yml)
+        run: |
+          ansible-galaxy collection install -r requirements.yml -p "$RUNNER_TEMP/collections" >/dev/null
+          echo "ANSIBLE_COLLECTIONS_PATH=$RUNNER_TEMP/collections" >> "$GITHUB_ENV"
+
+      - name: yamllint
+        run: yamllint --strict .
+
+      - name: ansible-lint
+        run: ansible-lint
+
+      - name: shellcheck
+        run: shellcheck bootstrap/*.sh tests/*.sh roles/*/files/*
+
+      - name: actionlint
+        run: actionlint
+
+      - name: zizmor (GitHub Actions security)
+        run: zizmor --persona regular .github/workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Unit tests
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Syntax of every playbook
+        run: |
+          for p in playbooks/*.yml; do
+            ansible-playbook -i inventory --syntax-check "$p"
+          done
+
+      - name: The real inventory (stack lists, maintenance order), with placeholder vault values
+        run: |
+          grep -rhoE '\bvault_[a-z0-9_]+' inventory roles | sort -u | sed 's/$/: ci-placeholder/' > "$RUNNER_TEMP/vault.yml"
+          ansible-playbook -i inventory playbooks/check.yml -e @"$RUNNER_TEMP/vault.yml"
+
+  # Runs alongside the lint job rather than after it: the jobs are
+  # independent, and waiting would add the lint job's time to every run.
+  end-to-end:
+    name: End-to-end (Debian 13 containers)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: What Pi has (README.md, "Setting up Pi")
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q python3-yaml python3-cryptography python3-venv rsync bind9-dnsutils openssh-client
+
+      - name: Run the end-to-end test
+        run: tests/run.sh
+
+  zfs:
+    name: ZFS snapshot helper
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install ZFS, and Ansible (pinned with hashes in ci/requirements.txt)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q zfsutils-linux
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes -r ci/requirements.txt
+
+      - name: Test zfs-maint and the stacks' dataset step on file-backed pools
+        run: sudo ANSIBLE_PLAYBOOK="$RUNNER_TEMP/venv/bin/ansible-playbook" tests/zfs.sh

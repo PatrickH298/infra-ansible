@@ -1,0 +1,62 @@
+# Pi's tools: infra-run on the PATH, its notification settings, and the
+# timer that starts the daily run.
+
+- name: Install the control node's packages
+  ansible.builtin.apt:
+    name: "{{ control_packages }}"
+    state: present
+
+- name: Create infra-run's directories
+  ansible.builtin.file:
+    path: "{{ control_home }}/{{ item }}"
+    state: directory
+    owner: "{{ control_user }}"
+    group: "{{ control_user }}"
+    mode: "0700"
+  loop:
+    - .config
+    - .config/infra
+    - .cache
+    - .cache/infra
+
+- name: Write the notification settings
+  ansible.builtin.copy:
+    dest: "{{ control_home }}/.config/infra/notify.json"
+    content: "{{ control_notify | to_nice_json }}\n"
+    owner: "{{ control_user }}"
+    group: "{{ control_user }}"
+    mode: "0600"
+  no_log: true
+  diff: false
+
+- name: Put infra-run on the PATH
+  ansible.builtin.copy:
+    dest: /usr/local/bin/infra-run
+    owner: root
+    group: root
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # Managed by Ansible (roles/control): runs infra-run from Pi's checkout of
+      # infra-ansible, as {{ control_user }} (it holds the keys).
+      if [ "$(id -un)" != {{ control_user }} ]; then
+        exec sudo -u {{ control_user }} -H -- "$0" "$@"
+      fi
+      exec /usr/bin/python3 {{ control_checkout }}/bin/infra-run "$@"
+
+- name: Install the daily run's service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - infra-daily.service
+    - infra-daily.timer
+  register: control_units
+
+- name: Start the daily timer
+  ansible.builtin.systemd_service:
+    name: infra-daily.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ control_units is changed }}"

@@ -1,0 +1,19 @@
+# The maintenance snapshot, apps stopped (playbooks/daily.yml), then pruning
+# to the newest zfs_maintenance_keep.
+
+- name: Take the maintenance snapshot of every dataset, one command per pool
+  ansible.builtin.command:
+    argv: "{{ ['zfs-maint', 'snapshot', 'maint-' ~ ansible_facts.date_time.date] + zfs_maintenance_datasets }}"
+  register: zfs_snapshot
+  changed_when: true
+
+# maint-YYYY-MM-DD, or maint-YYYY-MM-DD-2 on a second run the same day.
+- name: Note its name, for the backup
+  ansible.builtin.set_fact:
+    zfs_snapshot_name: "{{ zfs_snapshot.stdout | default('maint-' ~ ansible_facts.date_time.date) | trim }}"
+
+- name: Prune to the newest zfs_maintenance_keep maintenance snapshots
+  ansible.builtin.command:
+    argv: "{{ ['zfs-maint', 'prune-count', 'maint-', zfs_maintenance_keep | string] + zfs_maintenance_datasets }}"
+  register: zfs_pruned
+  changed_when: zfs_pruned.stdout | length > 0

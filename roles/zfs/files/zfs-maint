@@ -1,0 +1,119 @@
+#!/bin/bash
+# Ansible's ZFS snapshot helper on Nexus (roles/zfs). Every command takes the
+# top datasets last and works on each one recursively.
+#
+#   zfs-maint snapshot <name> <dataset>...
+#       A recursive snapshot of every dataset, one zfs snapshot -r per pool:
+#       ZFS takes several datasets at one instant only within a pool. Prints
+#       the name it took: <name>, or <name>-2, -3... when a dataset or one inside it has
+#       that name already (a second run the same day). A rollback can leave
+#       one dataset without an earlier snapshot, so the name is never reused.
+#   zfs-maint prune-count <prefix> <keep> <dataset>...
+#       Keeps the newest <keep> snapshot names starting with <prefix>, and
+#       destroys every older one, in each dataset and every one inside it
+#       (wherever a rollback left it). Prints each one destroyed.
+#   zfs-maint prune-age <prefix> <hours> <dataset>...
+#       Destroys the snapshots starting with <prefix> older than <hours>, in
+#       each dataset and every one inside it.
+#   zfs-maint mount <name> <root> <dataset>...
+#       Mounts <dataset>@<name> of each dataset and every filesystem inside
+#       it read-only at <root>/<dataset>/@ and prints each mount path.
+#   zfs-maint unmount <root>
+#       Unmounts everything below <root>.
+set -Eeuo pipefail
+export LC_ALL=C
+
+die() { echo "zfs-maint: $*" >&2; exit 1; }
+snapshot_exists() { zfs list -H -o name -t snapshot "$1" >/dev/null 2>&1; }
+
+# Every snapshot under the datasets whose name starts with <prefix>:
+# "<dataset> <name> <creation>" lines, tab-separated.
+prefixed_snapshots() { # <prefix> <dataset>...
+  local prefix=$1
+  shift
+  zfs list -H -p -o name,creation -t snapshot -r "$@" \
+    | awk -F'\t' -v p="$prefix" '{ at = index($1, "@"); n = substr($1, at + 1); if (index(n, p) == 1) print substr($1, 1, at - 1) "\t" n "\t" $2 }'
+}
+
+cmd=${1:-}
+shift || true
+case $cmd in
+  snapshot)
+    base=${1:?name}; shift
+    (($#)) || die "no datasets"
+    # Every snapshot name in use anywhere under the datasets.
+    taken=$(zfs list -H -o name -t snapshot -r "$@" | sed 's/.*@//' | sort -u)
+    name=$base n=1
+    while grep -qxF -- "$name" <<<"$taken"; do
+      n=$((n + 1))
+      name=$base-$n
+    done
+    # ZFS refuses one command across pools ("multiple snapshots of same fs
+    # not allowed"): one command per pool, each atomic in its pool.
+    pools=$(for ds in "$@"; do echo "${ds%%/*}"; done | sort -u)
+    while read -r pool; do
+      args=()
+      for ds in "$@"; do
+        [[ ${ds%%/*} == "$pool" ]] && args+=("$ds@$name")
+      done
+      zfs snapshot -r "${args[@]}"
+    done <<<"$pools"
+    echo "$name"
+    ;;
+  prune-count)
+    prefix=${1:?prefix} keep=${2:?keep}; shift 2
+    if ! [[ $keep =~ ^[0-9]+$ ]] || ((keep == 0)); then die "keep must be a positive number"; fi
+    snapshots=$(prefixed_snapshots "$prefix" "$@")
+    # The names to keep: the newest <keep>, by their newest creation anywhere.
+    keepers=$(awk -F'\t' '$3 > m[$2] { m[$2] = $3 } END { for (n in m) print m[n] "\t" n }' <<<"$snapshots" \
+      | sort -rn | head -n "$keep" | cut -f2)
+    while IFS=$'\t' read -r ds name _; do
+      [[ -n $name ]] || continue
+      grep -qxF -- "$name" <<<"$keepers" && continue
+      zfs destroy "$ds@$name"
+      echo "$ds@$name"
+    done <<<"$snapshots"
+    ;;
+  prune-age)
+    prefix=${1:?prefix} hours=${2:?hours}; shift 2
+    [[ $hours =~ ^[0-9]+$ ]] || die "hours must be a number"
+    cutoff=$(($(date +%s) - hours * 3600))
+    while IFS=$'\t' read -r ds name created; do
+      [[ -n $name ]] || continue
+      if ((created < cutoff)); then
+        zfs destroy "$ds@$name"
+        echo "$ds@$name"
+      fi
+    done < <(prefixed_snapshots "$prefix" "$@")
+    ;;
+  mount)
+    name=${1:?name} root=${2:?root}; shift 2
+    for top in "$@"; do
+      while read -r ds; do
+        # A filesystem created after the snapshot has nothing to back up yet.
+        if ! snapshot_exists "$ds@$name"; then
+          echo "zfs-maint: $ds@$name does not exist: skipped" >&2
+          continue
+        fi
+        dir=$root/$ds/@
+        mkdir -p "$dir"
+        if ! findmnt -n "$dir" >/dev/null; then
+          mount -t zfs -o ro "$ds@$name" "$dir"
+        fi
+        echo "$dir"
+      done < <(zfs list -H -o name -t filesystem -r "$top")
+    done
+    ;;
+  unmount)
+    root=${1:?root}
+    [[ -d $root ]] || exit 0
+    # Deepest first.
+    findmnt -rn -o TARGET | awk -v r="$root/" 'index($0, r) == 1' | sort -r | while read -r target; do
+      umount "$target"
+    done
+    ;;
+  *)
+    sed -n '2,/^set -E/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2
+    exit 2
+    ;;
+esac

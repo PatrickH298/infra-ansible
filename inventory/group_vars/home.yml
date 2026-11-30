@@ -1,0 +1,5 @@
+# The machines at home: Panda, Nexus and Pi, taken over in place.
+
+# Without vault_root_password_hash, root keeps the password it has, for the
+# console (emergency mode asks for it). SSH refuses root either way.
+users_lock_root: false

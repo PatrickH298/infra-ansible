@@ -1,0 +1,2 @@
+# panda's Borg repository: its own Storage Box sub-account.
+borg_repo: ssh://u123456-sub3@u123456.your-storagebox.de:23/./borg

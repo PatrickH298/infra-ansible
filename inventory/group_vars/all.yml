@@ -1,0 +1,36 @@
+# Settings for every host. Each role's defaults/main.yml lists and explains
+# its own settings, and playbooks/group_vars/all.yml the paths every playbook
+# uses; this file sets the ones that are policy here, and the host_vars files
+# set what differs per host.
+#
+# Secrets are never here: a value written {{ vault_... }} comes from the vault
+# in infra-private (examples/infra-private/ shows its layout).
+
+# The daily run maintains hosts one after another in this order. A host that
+# fails skips the hosts that depend on it; the others carry on. infra-run reads
+# this list (bin/infra-run); CI checks that it names every host once.
+maintenance_order:
+  - host: authentik
+  # Bytebandit's sign-in is authentik.
+  - host: bytebandit
+    depends_on: [authentik]
+  - host: panda
+  # Nexus and Pi resolve names through Technitium on Panda.
+  - host: nexus
+    depends_on: [panda]
+  - host: pi
+    depends_on: [panda]
+
+# Every host runs on local time, so 05:00 follows daylight saving.
+base_timezone: America/New_York
+
+# --- Logins ------------------------------------------------------------------------
+# SSH public keys come from Pi's checkout of ssh-pubkeys, fetched at the start
+# of every run (playbooks/fetch.yml): admin's from current-workstations/,
+# ansible's from automation/ (roles/users).
+ssh_pubkeys_repo: https://github.com/PatrickH298/ssh-pubkeys
+ssh_pubkeys_ref: main
+
+# --- Monitoring --------------------------------------------------------------------
+# Each host pings its own healthchecks.io check every 5 minutes.
+heartbeat_url: "{{ vault_heartbeat_url }}"

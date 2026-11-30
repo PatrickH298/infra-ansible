@@ -1,0 +1,24 @@
+# Managed by Ansible (roles/zfs, inventory/host_vars/nexus.yml).
+#
+# The frequent set only: every {{ zfs_frequent_period }} minutes, {{ zfs_frequent_keep }} kept, recursively.
+# recursive = zfs takes each dataset and all its children in one atomic
+# zfs snapshot -r, and prunes the children too. Every other snapshot type is
+# 0, which also prunes sanoid's own snapshots of that type. The maint- and
+# sync- snapshots are Ansible's, and sanoid leaves them alone.
+{% for dataset in zfs_frequent_datasets %}
+
+[{{ dataset }}]
+	use_template = frequent
+	recursive = zfs
+{% endfor %}
+
+[template_frequent]
+	frequent_period = {{ zfs_frequent_period }}
+	frequently = {{ zfs_frequent_keep }}
+	hourly = 0
+	daily = 0
+	weekly = 0
+	monthly = 0
+	yearly = 0
+	autosnap = yes
+	autoprune = yes

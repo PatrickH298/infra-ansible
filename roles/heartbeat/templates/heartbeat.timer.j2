@@ -1,0 +1,11 @@
+# Managed by Ansible (roles/heartbeat).
+[Unit]
+Description=Ping this host's healthchecks.io check every {{ heartbeat_interval }}
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec={{ heartbeat_interval }}
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

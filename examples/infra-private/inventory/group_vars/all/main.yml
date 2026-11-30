@@ -1,0 +1,7 @@
+# Not secret, but not for the public repository either.
+
+# The Storage Box's SSH host keys, as known_hosts lines. Get them with
+#   ssh-keyscan -p 23 u123456.your-storagebox.de
+# and compare the fingerprints with Hetzner's documentation before pasting.
+borg_known_hosts:
+  - "[u123456.your-storagebox.de]:23 ssh-ed25519 AAAA...replace-me"

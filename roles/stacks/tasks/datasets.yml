@@ -1,0 +1,133 @@
+# The stacks' ZFS datasets (Nexus). Ansible never destroys or changes a
+# dataset:
+#   datasets         a stack's own: created if missing (with its properties,
+#                    then never again); one that exists, made by hand before,
+#                    is used as it is
+#   shared_datasets  used by several stacks, always created by hand: each must
+#                    exist and be mounted, or the run stops
+# The dirs listed inside either are created if missing and never changed
+# after. In check mode, the run lists the datasets it would create.
+
+- name: Note the stacks' datasets
+  ansible.builtin.set_fact:
+    stacks_own_datasets: "{{ stacks_all | map(attribute='datasets', default=[]) | flatten }}"
+    stacks_shared_datasets: "{{ stacks_all | map(attribute='shared_datasets', default=[]) | flatten }}"
+
+- name: Datasets
+  when: (stacks_own_datasets + stacks_shared_datasets) | length > 0
+  block:
+    - name: Read the datasets on this host
+      ansible.builtin.command: zfs list -H -o name,mounted,mountpoint -t filesystem
+      register: stacks_zfs_list
+      changed_when: false
+      check_mode: false
+
+    - name: Note which exist, and which are mounted
+      ansible.builtin.set_fact:
+        stacks_zfs: >-
+          {%- set found = {} -%}
+          {%- for line in stacks_zfs_list.stdout_lines -%}
+          {%- set f = line.split('\t') -%}
+          {%- set _ = found.update({f.0: {'mounted': f.1, 'mountpoint': f.2}}) -%}
+          {%- endfor -%}
+          {{ found }}
+
+    - name: Refuse a shared dataset that is missing or not mounted (shared ones are created by hand)
+      ansible.builtin.assert:
+        quiet: true
+        that: stacks_bad_shared | length == 0
+        fail_msg: "Create and mount these by hand first: {{ stacks_bad_shared | join(', ') }}"
+      vars:
+        stacks_bad_shared: >-
+          {{ stacks_shared_datasets | map(attribute='name')
+             | reject('in', stacks_zfs | dict2items | selectattr('value.mounted', 'eq', 'yes') | map(attribute='key'))
+             | unique | list }}
+
+    - name: Refuse a stack's own dataset that exists but is not mounted
+      ansible.builtin.assert:
+        quiet: true
+        that: stacks_unmounted | length == 0
+        fail_msg: "Not mounted: {{ stacks_unmounted | join(', ') }}"
+      vars:
+        stacks_unmounted: >-
+          {{ stacks_own_datasets | map(attribute='name') | select('in', stacks_zfs)
+             | reject('in', stacks_zfs | dict2items | selectattr('value.mounted', 'eq', 'yes') | map(attribute='key'))
+             | list }}
+
+    - name: Note the datasets to create
+      ansible.builtin.set_fact:
+        stacks_new_datasets: "{{ stacks_own_datasets | rejectattr('name', 'in', stacks_zfs) | list }}"
+
+    - name: Say which datasets Ansible creates
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'Would create' if ansible_check_mode else 'Creating' }} these datasets:
+          {{ stacks_new_datasets | map(attribute='name') | join(', ') }}. Every other dataset the stacks
+          list exists already and is used as it is.
+      when: stacks_new_datasets | length > 0
+
+    - name: Check where each new dataset would be mounted
+      ansible.builtin.script:
+        cmd: "dataset-precheck {{ item.name }}"
+      loop: "{{ stacks_new_datasets }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: false
+      check_mode: false
+
+    - name: Create each new dataset
+      ansible.builtin.command:
+        argv: >-
+          {%- set argv = ['zfs', 'create'] -%}
+          {%- for k, v in (item.properties | default({})).items() -%}
+          {%- set _ = argv.extend(['-o', k ~ '=' ~ v]) -%}
+          {%- endfor -%}
+          {%- set _ = argv.append(item.name) -%}
+          {{ argv }}
+      loop: "{{ stacks_new_datasets }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: stacks_zfs_created
+      changed_when: true
+
+    - name: Read their mountpoints
+      ansible.builtin.command: zfs list -H -o name,mountpoint -t filesystem
+      register: stacks_zfs_list_after
+      changed_when: false
+      check_mode: false
+
+    - name: Note the directories the stacks need inside their datasets
+      ansible.builtin.set_fact:
+        stacks_dataset_dirs: >-
+          {%- set mps = {} -%}
+          {%- for line in stacks_zfs_list_after.stdout_lines -%}
+          {%- set f = line.split('\t') -%}
+          {%- set _ = mps.update({f.0: f.1}) -%}
+          {%- endfor -%}
+          {%- set dirs = [] -%}
+          {%- for ds in stacks_own_datasets + stacks_shared_datasets -%}
+          {%- for d in ds.dirs | default([]) if ds.name in mps -%}
+          {%- set e = d if d is mapping else {'path': d} -%}
+          {%- set _ = dirs.append(e | combine({'path': mps[ds.name] ~ '/' ~ e.path})) -%}
+          {%- endfor -%}
+          {%- endfor -%}
+          {{ dirs }}
+
+    - name: Check which of those directories exist
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+      loop: "{{ stacks_dataset_dirs }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: stacks_dataset_dirs_found
+
+    - name: Create the missing ones (existing ones are never changed)
+      ansible.builtin.file:
+        path: "{{ item.item.path }}"
+        state: directory
+        owner: "{{ item.item.owner | default('root') }}"
+        group: "{{ item.item.group | default('root') }}"
+        mode: "{{ item.item.mode | default('0755') }}"
+      loop: "{{ stacks_dataset_dirs_found.results | rejectattr('stat.exists') | list }}"
+      loop_control:
+        label: "{{ item.item.path }}"

@@ -1,0 +1,157 @@
+# AGENTS.md
+
+Guidance for coding agents (and people) changing this repository. README.md is
+the operator's guide: what the system does and how to run it. This file is how
+to change it without breaking a host.
+
+## What this is
+
+Ansible for five hosts, run from Pi by `bin/infra-run`, daily at 05:00
+America/New_York and by hand:
+
+| Host | What | Notes |
+| --- | --- | --- |
+| authentik, bytebandit | Lightsail VMs | Terraform in cloud-infra creates them; `playbooks/setup.yml` configures them from scratch; state on the data disk at `/srv` |
+| panda | Technitium DNS, public stacks | Nexus and Pi resolve through it |
+| nexus | Private stacks, Forgejo, Vaultwarden | Encrypted ZFS on root; never rebooted by Ansible |
+| pi | The control node | Manages itself with `ansible_connection: local` |
+
+Related repositories:
+- **cloud-infra**: Terraform, and the minimal `user_data`.
+- **infra-private**: on Forgejo on Nexus. Holds the vault and Nexus's
+  `private_stacks`; `examples/infra-private/` shows its layout.
+- **ssh-pubkeys**: login keys.
+- **The stack repositories**: one compose project each.
+
+## Rules that protect the hosts
+
+- **This repository is public.** Never commit a secret: no tokens, passwords,
+  password hashes, private keys, or values from infra-private. Secrets are
+  `vault_*` variables, defined only in infra-private's vault. IP addresses and
+  hostnames are fine.
+- **Secrets stay out of output.** A task that handles a secret has
+  `no_log: true` and `diff: false`. A failed loop prints its whole item, so
+  loop over stack names, never over stack entries (which hold secrets). The
+  `stack_errors` filter names stacks and paths, never values.
+- **One host per run.** Every playbook that touches hosts takes
+  `-e target=<host>` and refuses a group or a pattern (`playbooks/tasks/target.yml`).
+  Only `check.yml` and `fetch.yml` read every host, and they never connect to
+  one. Order, dependencies and skipping live in `bin/infra-run`, not in
+  playbooks.
+- **Never lose data.**
+  - No `docker compose down -v`, and no `up -y`.
+  - No `zfs destroy` except `zfs-maint`'s pruning of its own `maint-` and
+    `sync-` snapshots. Never touch sanoid's `autosnap_` snapshots.
+  - No `zfs rollback`: rollbacks are done by hand.
+  - Ansible creates a stack's own datasets if missing and never changes or
+    destroys any dataset. Shared datasets are always created by hand.
+- **Leave what exists alone.**
+  - An existing `admin` or `ansible` account keeps its uid, gid, groups,
+    shell and password; Ansible only adds it to `sudo`.
+  - Other login accounts only have their passwords locked.
+  - Directories inside datasets are created if missing, never changed.
+- **No downtime before it is needed.** In the daily run, everything that can
+  fail without stopping a stack (configure, stage, pull) comes before the
+  stop. After the stop, a failure starts the stacks again (`daily.yml`'s
+  rescue). A failed Borg backup skips the upgrade but is not a host failure.
+- **Reboots.** Nexus is never rebooted by Ansible (it needs its unlock
+  passphrase). Pi reboots itself only at the end of the daily run, and only
+  when its inventory entry uses `ansible_connection: local`.
+- **Check mode stays safe and useful.** Commands that change something are
+  skipped in check mode. Read-only commands whose output later tasks need set
+  `check_mode: false`. `infra-run daily --check <host>` is how a host at home
+  is reviewed before Ansible takes it over.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `inventory/` | Hosts, `maintenance_order` and dependencies (`group_vars/all.yml`), each host's stacks and settings (`host_vars/`) |
+| `playbooks/` | `daily`, `sync`, `setup`, `stacks-down`, `stacks-up`; `fetch` and `check`, which run first; shared task files in `playbooks/tasks/` |
+| `playbooks/group_vars/all.yml` | Defaults every playbook needs: paths, `users_logins` |
+| `roles/` | One concern each. `stacks` is used step by step with `tasks_from` (validate, prepare, pull, down, up, health, changes, remove, datasets) |
+| `bin/infra-run` | What Pi runs. Python, stdlib plus `python3-yaml` and `python3-cryptography` from apt; runs outside the venv it manages |
+| `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
+| `bootstrap/first-login.sh` | First login on a host Ansible does not manage yet |
+| `tests/` | Unit tests, the end-to-end test (`run.sh`) and its inventory, the ZFS test (`zfs.sh`) |
+| `docs/firewall.md` | Every connection the network must allow for these hosts |
+
+## Conventions
+
+- **Modules:** fully qualified names (`ansible.builtin.copy`). `command` with
+  `argv` rather than `shell`; `changed_when` on every command.
+- **Variables:** prefixed with their role's name (`stacks_`, `borg_`, `zfs_`).
+  Inventory settings shared across roles are the exception (`stacks`,
+  `private_stacks`, `maintenance_reboot`); `.ansible-lint` allows those.
+  Every setting is explained in its role's `defaults/main.yml`.
+- **Task names** are sentences that say what the task does. Templates go at
+  the end of a name.
+- **Comments say why**, not what the next line does.
+- **Files on hosts** that Ansible writes start with a "Managed by Ansible
+  (roles/<role>)" comment, where the format allows comments.
+- **Stacks:** each entry's keys are in `roles/stacks/README.md`. A new key
+  needs `stack_errors` (in `roles/stacks/filter_plugins/stacks.py`) updated
+  too, or every run refuses the stack. A repository holds one stack at its
+  root (traefik-crowdsec, authentik-server, ipvalet-personal-deployment) or
+  several, one directory each, chosen with `path`. Pi fetches each repository
+  and ref once, into the checkout `stack_checkout` names.
+- **Nexus networking:** Docker's default bridge is `172.19.0.1/24`, its other
+  networks come from `172.20.0.0/14` (`docker_daemon_extra` in
+  `host_vars/nexus.yml`), and each network that needs static addresses gets
+  its own /24 from `172.18.0.0/16`.
+- **Nexus datasets:**
+  - each stack's state lives on its own datasets under
+    `nvmepool/encrypted-parent/docker-volumes/<stack>`;
+  - data worth an off-site copy lives on
+    `hddpool/encrypted-parent/group-replicated`;
+  - data elsewhere under `hddpool/encrypted-parent` is deliberately not
+    backed up by Borg.
+- **Docs:** short sentences, plain words, specifics over adjectives. Update
+  README.md, and `roles/stacks/README.md` for stack keys, in the same change
+  as the behaviour.
+- **Firewall rules:** a change that adds, moves or removes a network
+  connection updates `docs/firewall.md` in the same commit. Examples: a new
+  host or address, a new service Pi or a host reaches, a new port. The file
+  stays independent of any one firewall product.
+
+## Pinned versions
+
+- `requirements.in` pins ansible-core for Pi. After changing it, regenerate
+  the hashes:
+  `pip-compile --generate-hashes --strip-extras requirements.in`.
+- `requirements.yml` pins the collections.
+- `ci/requirements.in` pins the CI tools; regenerate the same way, with
+  `--output-file=ci/requirements.txt`.
+- Keep ansible-core the same in `requirements.in` and `ci/requirements.in`.
+- Renovate updates all of these. GitHub Actions are pinned to commit SHAs.
+
+## Checking a change
+
+Every check below is in CI (`.github/workflows/ci.yml`). Run what applies
+before pushing, with the tools from `ci/requirements.txt` and the collections
+from `requirements.yml` installed:
+
+```bash
+yamllint --strict . && ansible-lint && shellcheck bootstrap/*.sh tests/*.sh roles/*/files/*
+```
+
+```bash
+python3 -m unittest discover -s tests -p 'test_*.py'
+```
+
+```bash
+grep -rhoE '\bvault_[a-z0-9_]+' inventory roles | sort -u | sed 's/$/: ci-placeholder/' > /tmp/vault.yml && ansible-playbook -i inventory playbooks/check.yml -e @/tmp/vault.yml
+```
+
+- **The end-to-end test** (`tests/run.sh`, about 10 minutes in CI) builds Debian 13
+  containers running systemd and Docker, plus a Borg server and a local
+  registry, and drives them with `bin/infra-run`. It needs Docker.
+  - `KEEP=1` leaves the containers running.
+  - Behind a TLS-inspecting proxy, set `TEST_PROXY_PORT` and
+    `TEST_EXTRA_CA`.
+  - A change in behaviour gets a scenario there.
+- **ZFS** cannot run in a container. `tests/zfs.sh` runs on the CI runner
+  with file-backed pools; give it `ANSIBLE_PLAYBOOK` to test the stacks'
+  dataset step too.
+- **Real hosts:** test there with `infra-run <command> <host> --check` first.
+  Never run a playbook against them from anywhere but Pi.
