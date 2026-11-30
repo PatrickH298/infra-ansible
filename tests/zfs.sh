@@ -73,6 +73,10 @@ snaps zt-nvme/enc/app/db | grep -q '@maint-2026-01-05' || fail "the newest name 
 pass "prune-count reaches snapshots a rollback left inside a dataset"
 
 [[ -z $("$ZM" prune-age sync- 1 "${DATASETS[@]}") ]] || fail "prune-age deleted a new snapshot"
+# Creation times are in whole seconds, and prune-age deletes snapshots
+# strictly older than its limit: wait one, or a snapshot taken this second
+# is (rightly) kept.
+sleep 1.1
 "$ZM" prune-age sync- 0 "${DATASETS[@]}" >/dev/null
 snaps zt-hdd zt-nvme | grep -q '@sync-' && fail "old sync snapshots kept"
 pass "prune-age deletes only snapshots older than the limit"
