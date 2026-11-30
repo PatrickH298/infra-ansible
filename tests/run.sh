@@ -305,6 +305,18 @@ on authentik docker exec web-web-1 cat /tmp/index.html | grep -q changed || fail
 on authentik grep -q 'start_period: 6s' /opt/stacks/web/compose.yaml || fail "new commit not deployed"
 pass "sync redeployed web only, with its new setting and commit"
 
+step "A changed secret recreates its stack, and only that stack"
+# Only the secret changes: MESSAGE stays as the last sync left it and web's
+# repository is as that sync deployed it, so nothing in web's configuration
+# changes and Compose alone would keep its containers.
+before_proxy=$(on authentik docker inspect -f '{{.Id}}' proxy-proxy-1)
+before_web=$(on authentik docker inspect -f '{{.Id}}' web-web-1)
+TEST_MESSAGE=changed TEST_TOKEN=rotated-token infra_run sync authentik || fail "sync with a changed secret"
+[[ $(on authentik docker inspect -f '{{.Id}}' proxy-proxy-1) == "$before_proxy" ]] || fail "a stack whose secrets did not change was recreated"
+[[ $(on authentik docker inspect -f '{{.Id}}' web-web-1) != "$before_web" ]] || fail "the stack whose secret changed was not recreated"
+[[ $(on authentik docker exec web-web-1 cat /run/secrets/token) == rotated-token ]] || fail "web does not read the new secret"
+pass "sync recreated web, whose secret changed, and left proxy alone"
+
 step "Stacks down and up touch one host only"
 infra_run stacks-down panda || fail "stacks-down"
 (($(running panda web) == 0)) || fail "panda's stacks still running"
@@ -323,6 +335,18 @@ infra_run stacks-up authentik --stack nope && fail "stacks-up accepted an unknow
 infra_run stacks-up authentik --stack web || fail "stacks-up --stack"
 [[ $(running authentik web) -ge 1 ]] || fail "web not started"
 pass "stacks-down/up --stack acted on that stack alone, and refused an unknown one"
+
+step "Stacks restart for one stack only"
+before_proxy=$(on authentik docker inspect -f '{{.Id}}' proxy-proxy-1)
+before_web=$(on authentik docker inspect -f '{{.Id}}' web-web-1)
+infra_run stacks-restart authentik --stack nope && fail "stacks-restart accepted an unknown stack"
+[[ $(result_field authentik step) == restart && $(result_field authentik message) == "nope: not a stack of authentik"* ]] \
+  || fail "the refusal was recorded as: $(result_field authentik step): $(result_field authentik message)"
+infra_run stacks-restart authentik --stack web || fail "stacks-restart --stack web"
+[[ $(on authentik docker inspect -f '{{.Id}}' web-web-1) != "$before_web" ]] || fail "web was not given a new container"
+[[ $(running authentik web) -ge 1 ]] || fail "web not running after the restart"
+[[ $(on authentik docker inspect -f '{{.Id}}' proxy-proxy-1) == "$before_proxy" ]] || fail "stacks-restart --stack web touched proxy"
+pass "stacks-restart --stack recreated that stack alone, and refused an unknown one"
 
 # One daily run for both failure paths: the Storage Box is down (every
 # backup fails) and panda's stack is unhealthy.

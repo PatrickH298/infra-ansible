@@ -1,6 +1,6 @@
 # For a sync: which stacks to deploy. A stack is deployed when its staged
 # files differ from the running ones, its secrets changed, or it is not
-# running. Sets stacks_to_deploy, in list order.
+# running. Sets stacks_to_deploy, in list order, and stacks_recreate.
 
 - name: Compare each staged stack with the running one
   ansible.builtin.command:
@@ -29,3 +29,11 @@
            (stacks_diff.results | rejectattr('stdout', 'eq', '') | map(attribute='item') | list)
            + (stacks_running.results | selectattr('stdout', 'eq', '') | map(attribute='item') | list)
            + stacks_secrets_changed | default([])) | list }}
+
+# A changed secret changes no compose file, so Compose would keep the
+# stack's containers, still reading the old secret (up.yml). New containers
+# for these stacks alone: the other stacks deployed get only what Compose
+# itself recreates.
+- name: Note the stacks whose containers must be recreated
+  ansible.builtin.set_fact:
+    stacks_recreate: "{{ stacks_secrets_changed | default([]) }}"

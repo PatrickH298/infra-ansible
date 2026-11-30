@@ -1,7 +1,9 @@
 # Starts the stacks, first listed first. With stacks_promote (the daily run
 # and a sync), the staged version replaces the running one's files first;
-# without it (stacks up), the stacks start from the files already there.
-# stacks_to_deploy (a sync) or stacks_only (stacks up --stack) narrows it.
+# without it (stacks up, stacks restart), the stacks start from the files
+# already there. stacks_to_deploy (a sync) or stacks_only (--stack) narrows
+# it. Stacks in stacks_recreate (a sync: those whose secrets changed; stacks
+# restart: every one it starts) get new containers.
 
 - name: Replace each stack's files with the staged version
   ansible.builtin.command:
@@ -26,20 +28,19 @@
   ansible.builtin.set_fact:
     stacks_starting: "{{ stacks_present.results | selectattr('stat.exists') | map(attribute='item') | list }}"
 
+# Compose recreates a container only when its configuration changed. A
+# container reads its secrets and bind-mounted files when it starts, and a
+# file Ansible rewrites is a new file: a container kept running goes on
+# reading the old one. --force-recreate replaces every container of the
+# stacks in stacks_recreate, and only of those; each old container gets
+# stacks_stop_timeout to stop, as in down.yml.
 - name: Start each stack and wait until it is healthy
   ansible.builtin.command:
-    argv:
-      - docker
-      - compose
-      - --project-name
-      - "{{ item }}"
-      - up
-      - --detach
-      - --wait
-      - --wait-timeout
-      - "{{ stacks_all | selectattr('name', 'eq', item) | map(attribute='wait_timeout', default=stacks_wait_timeout) | first }}"
-      - --remove-orphans
-      - --quiet-pull
+    argv: >-
+      {{ ['docker', 'compose', '--project-name', item, 'up', '--detach', '--wait', '--wait-timeout',
+          stacks_all | selectattr('name', 'eq', item) | map(attribute='wait_timeout', default=stacks_wait_timeout) | first | string,
+          '--remove-orphans', '--quiet-pull']
+         + (['--force-recreate', '--timeout', stacks_stop_timeout | string] if item in stacks_recreate | default([]) else []) }}
     chdir: "{{ stacks_root }}/{{ item }}"
   loop: "{{ stacks_starting }}"
   changed_when: true
