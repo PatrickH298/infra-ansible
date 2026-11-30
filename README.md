@@ -57,12 +57,13 @@ Each role's `defaults/main.yml` lists and explains its settings.
 | --- | --- | --- | --- | --- | --- |
 | 1 | authentik | 18.217.128.50 | | Borg of `/srv`, apps stopped | When needed |
 | 2 | bytebandit | 3.150.102.119 | authentik (sign-in) | Borg of `/srv`, apps stopped | When needed |
-| 3 | panda | at home | | Borg of Docker volumes and `/home`, apps stopped | When needed |
-| 4 | nexus | at home | panda (DNS) | Borg from ZFS snapshots | Never: Pushover says when |
-| 5 | pi | at home | panda (DNS) | Borg of its own secrets | When needed, at the very end |
+| 3 | panda | 10.10.10.2 (one of several VLANs) | | Borg of Docker volumes and `/home`, apps stopped | When needed |
+| 4 | nexus | 10.10.10.10 | panda (DNS) | Borg from ZFS snapshots | Never: Pushover says when |
+| 5 | pi | 10.10.40.45 | panda (DNS) | Borg of its own secrets | When needed, at the very end |
 
-Pi reaches every host by its address in `inventory/hosts.yml`, never by name,
-so no run depends on Panda's DNS. The order and dependencies are
+Pi reaches every host by its IPv4 address in `inventory/hosts.yml`, never by
+name, so no run depends on Panda's DNS. The hosts at home also have IPv6
+addresses, but they are not static and are not used inside the LAN. The order and dependencies are
 `maintenance_order` in `inventory/group_vars/all.yml`.
 
 Every host has two login users, both keys only with passwordless sudo:
