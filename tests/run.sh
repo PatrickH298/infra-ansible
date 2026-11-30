@@ -1,0 +1,352 @@
+#!/bin/bash
+# End-to-end test: infra-run against Debian 13 containers.
+#
+#   authentik  a "cloud VM": set up from scratch, two stacks
+#   panda      a "host at home": taken over by the daily run, one stack
+#   pi         Pi's roles (the control role), managed over SSH here
+#   storagebox the Borg server, one user per host
+#   registry   a local registry the stacks pull their image from, so the
+#              test needs Docker Hub once, for busybox and the registry
+#
+# This machine plays Pi: it runs bin/infra-run with the test inventory
+# (tests/inventory, tests/private/inventory). The hosts are privileged
+# containers running systemd, with their own Docker inside.
+#
+#   tests/run.sh            run every scenario, then remove the containers
+#   KEEP=1 tests/run.sh     leave the containers running afterwards
+#
+# Behind a TLS-inspecting proxy (as in some sandboxes), set TEST_PROXY_PORT
+# to the local proxy's port and TEST_EXTRA_CA to its CA certificate: the
+# containers reach it through the network's gateway.
+set -Eeuo pipefail
+
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+export TEST_WORK=${TEST_WORK:-$(mktemp -d /tmp/infra-test.XXXXXX)}
+readonly NET=infra-test SUBNET=172.29.250.0/24 GATEWAY=172.29.250.1
+readonly HOSTS=(authentik panda pi)
+declare -A IP=([authentik]=172.29.250.11 [panda]=172.29.250.12 [pi]=172.29.250.13 [storagebox]=172.29.250.20 [registry]=172.29.250.21)
+readonly BUSYBOX=busybox:1.37 REGISTRY_IMAGE=registry:3
+HELPER_PIDS=()
+
+step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+fail() { printf '\033[31mFAIL: %s\033[0m\n' "$*" >&2; exit 1; }
+pass() { printf '\033[32mok: %s\033[0m\n' "$*"; }
+on() { local host=$1; shift; docker exec "infra-test-$host" "$@"; }
+
+cleanup() {
+  local rc=$?
+  if [[ ${KEEP:-} != 1 ]]; then
+    for c in "${HOSTS[@]}" storagebox registry; do docker rm -f -v "infra-test-$c" >/dev/null 2>&1 || true; done
+    docker network rm "$NET" >/dev/null 2>&1 || true
+  fi
+  ((${#HELPER_PIDS[@]} == 0)) || kill "${HELPER_PIDS[@]}" 2>/dev/null || true
+  if ((rc == 0)); then echo "All scenarios passed."; else echo "Failed (exit $rc). Work directory: $TEST_WORK"; fi
+}
+trap cleanup EXIT
+
+# --- keys and repositories -----------------------------------------------------
+
+step "Keys and repositories in $TEST_WORK"
+mkdir -p "$TEST_WORK"/{keys,repos,pi/cache,pi/config}
+ssh-keygen -q -t ed25519 -N '' -C workstation -f "$TEST_WORK/keys/workstation"
+ssh-keygen -q -t ed25519 -N '' -C pi-ansible -f "$TEST_WORK/keys/pi"
+for h in "${HOSTS[@]}"; do ssh-keygen -q -t ed25519 -N '' -C "borg-$h" -f "$TEST_WORK/keys/borg-$h"; done
+
+new_repo() { # <dir>: commits everything in it on main
+  git -C "$1" init -q -b main
+  git -C "$1" add -A
+  git -C "$1" -c user.name=test -c user.email=test@example.invalid commit -qm "$2"
+}
+commit() { git -C "$1" add -A && git -C "$1" -c user.name=test -c user.email=test@example.invalid commit -qm "$2"; }
+
+mkdir -p "$TEST_WORK/repos/ssh-pubkeys"/{current-workstations,automation}
+cp "$TEST_WORK/keys/workstation.pub" "$TEST_WORK/repos/ssh-pubkeys/current-workstations/id_workstation.pub"
+cp "$TEST_WORK/keys/pi.pub" "$TEST_WORK/repos/ssh-pubkeys/automation/pi-ansible.pub"
+new_repo "$TEST_WORK/repos/ssh-pubkeys" "keys"
+for s in web proxy; do
+  cp -r "$REPO/tests/fixtures/stack-$s" "$TEST_WORK/repos/stack-$s"
+  new_repo "$TEST_WORK/repos/stack-$s" "stack $s"
+done
+
+# --- helpers: an HTTP sink for pings and Pushover, and the proxy -------------------
+
+step "Network and containers"
+docker network inspect "$NET" >/dev/null 2>&1 || docker network create --subnet "$SUBNET" --gateway "$GATEWAY" "$NET" >/dev/null
+
+cat >"$TEST_WORK/sink.py" <<'PY'
+# Records every request: one JSON line per request in the file named first.
+import http.server, json, sys, urllib.parse
+log = open(sys.argv[1], "a", buffering=1)
+class H(http.server.BaseHTTPRequestHandler):
+    def handle_one(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        log.write(json.dumps({"path": self.path, "form": dict(urllib.parse.parse_qsl(body))}) + "\n")
+        reply = b'{"status":1,"request":"test"}'
+        self.send_response(200); self.send_header("Content-Length", str(len(reply))); self.end_headers(); self.wfile.write(reply)
+    do_GET = do_POST = handle_one
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer((sys.argv[2], int(sys.argv[3])), H).serve_forever()
+PY
+python3 "$TEST_WORK/sink.py" "$TEST_WORK/requests.jsonl" "$GATEWAY" 8099 &
+HELPER_PIDS+=($!)
+
+build_args=()
+if [[ -n ${TEST_PROXY_PORT:-} ]]; then
+  cat >"$TEST_WORK/forward.py" <<'PY'
+# Forwards <listen host>:<port> to 127.0.0.1:<port>, so containers reach a proxy bound to localhost.
+import asyncio, sys
+async def pipe(r, w):
+    try:
+        while data := await r.read(65536):
+            w.write(data); await w.drain()
+    finally:
+        w.close()
+async def handle(r, w):
+    ur, uw = await asyncio.open_connection("127.0.0.1", int(sys.argv[2]))
+    await asyncio.gather(pipe(r, uw), pipe(ur, w), return_exceptions=True)
+async def main():
+    server = await asyncio.start_server(handle, sys.argv[1], int(sys.argv[2]))
+    await server.serve_forever()
+asyncio.run(main())
+PY
+  python3 "$TEST_WORK/forward.py" "$GATEWAY" "$TEST_PROXY_PORT" &
+  HELPER_PIDS+=($!)
+  # Builds run on the host network, where the proxy is on localhost; the
+  # containers reach it on the gateway (rewritten once they run, below).
+  build_args+=(--network host
+    --build-arg "TEST_PROXY=http://127.0.0.1:$TEST_PROXY_PORT"
+    --build-arg "https_proxy=http://127.0.0.1:$TEST_PROXY_PORT"
+    --build-arg "http_proxy=http://127.0.0.1:$TEST_PROXY_PORT")
+fi
+mkdir -p "$TEST_WORK/images"
+cp "$REPO"/tests/images/*.Dockerfile "$TEST_WORK/images/"
+if [[ -n ${TEST_EXTRA_CA:-} ]]; then cp "$TEST_EXTRA_CA" "$TEST_WORK/images/extra-ca.crt"; else : >"$TEST_WORK/images/extra-ca.crt"; fi
+docker build -q -t infra-test-host -f "$TEST_WORK/images/host.Dockerfile" "${build_args[@]}" "$TEST_WORK/images" >/dev/null
+docker build -q -t infra-test-storagebox -f "$TEST_WORK/images/storagebox.Dockerfile" "${build_args[@]}" "$TEST_WORK/images" >/dev/null
+
+cgroup=(-v /sys/fs/cgroup:/sys/fs/cgroup:rw)
+[[ $(stat -fc %T /sys/fs/cgroup) == cgroup2fs ]] && cgroup+=(--cgroupns=host)
+for h in "${HOSTS[@]}"; do
+  docker rm -f "infra-test-$h" >/dev/null 2>&1 || true
+  docker run -d --name "infra-test-$h" --hostname "$h-image" --network "$NET" --ip "${IP[$h]}" \
+    --privileged "${cgroup[@]}" --tmpfs /run --tmpfs /run/lock -v /var/lib/docker -v /var/lib/containerd \
+    infra-test-host >/dev/null
+done
+docker rm -f infra-test-storagebox >/dev/null 2>&1 || true
+docker run -d --name infra-test-storagebox --network "$NET" --ip "${IP[storagebox]}" infra-test-storagebox >/dev/null
+
+# The stacks' image, from a local registry (plain HTTP: the test inventory
+# lists it in Docker's insecure-registries).
+docker image inspect "$BUSYBOX" >/dev/null 2>&1 || docker pull -q "$BUSYBOX" >/dev/null
+docker image inspect "$REGISTRY_IMAGE" >/dev/null 2>&1 || docker pull -q "$REGISTRY_IMAGE" >/dev/null
+docker rm -f infra-test-registry >/dev/null 2>&1 || true
+docker run -d --name infra-test-registry --network "$NET" --ip "${IP[registry]}" -p 127.0.0.1:5999:5000 "$REGISTRY_IMAGE" >/dev/null
+for _ in $(seq 30); do curl -fs --noproxy '*' http://127.0.0.1:5999/v2/ >/dev/null && break; sleep 1; done
+docker tag "$BUSYBOX" "127.0.0.1:5999/$BUSYBOX"
+docker push -q "127.0.0.1:5999/$BUSYBOX" >/dev/null
+
+if [[ -n ${TEST_PROXY_PORT:-} ]]; then
+  # The images were built with the proxy on localhost; inside the containers it
+  # is on the gateway.
+  for h in "${HOSTS[@]}"; do
+    on "$h" sh -c "sed -i 's#127.0.0.1:$TEST_PROXY_PORT#$GATEWAY:$TEST_PROXY_PORT#g' /etc/apt/apt.conf.d/90proxy /etc/environment /etc/systemd/system/docker.service.d/05-proxy.conf /etc/systemd/system.conf.d/proxy.conf 2>/dev/null; systemctl daemon-reexec; true"
+  done
+  docker exec infra-test-storagebox sh -c "sed -i 's#127.0.0.1:$TEST_PROXY_PORT#$GATEWAY:$TEST_PROXY_PORT#g' /etc/apt/apt.conf.d/90proxy; true"
+fi
+
+for h in "${HOSTS[@]}"; do
+  for _ in $(seq 60); do
+    state=$(on "$h" systemctl is-system-running 2>/dev/null || true)
+    [[ $state == running || $state == degraded ]] && break
+    sleep 1
+  done
+done
+
+# --- the Storage Box ---------------------------------------------------------------
+
+step "Storage Box users"
+for h in "${HOSTS[@]}"; do
+  docker exec infra-test-storagebox sh -c "useradd -m -s /bin/sh borg-$h && install -d -m 0700 -o borg-$h /home/borg-$h/.ssh"
+  docker exec -i infra-test-storagebox sh -c "umask 077; cat > /home/borg-$h/.ssh/authorized_keys && chown borg-$h /home/borg-$h/.ssh/authorized_keys" <"$TEST_WORK/keys/borg-$h.pub"
+done
+for _ in $(seq 20); do
+  ssh-keyscan -T 2 "${IP[storagebox]}" >"$TEST_WORK/keys/storagebox_known_hosts" 2>/dev/null && [[ -s $TEST_WORK/keys/storagebox_known_hosts ]] && break
+  sleep 1
+done
+[[ -s $TEST_WORK/keys/storagebox_known_hosts ]] || fail "no host key from the Storage Box"
+
+# --- first login (what cloud-infra's user_data does, or by hand at home) -----------
+
+step "First login on each host"
+for h in "${HOSTS[@]}"; do
+  docker cp "$TEST_WORK/repos/ssh-pubkeys" "infra-test-$h:/root/ssh-pubkeys"
+  docker cp "$REPO/bootstrap/first-login.sh" "infra-test-$h:/root/first-login.sh"
+  on "$h" bash /root/first-login.sh --keys-dir /root/ssh-pubkeys >/dev/null
+done
+# A host at home has a root password, for its console; the daily run keeps it.
+on panda sh -c 'echo "root:console-password" | chpasswd'
+# Hosts at home: their keys are checked once, by hand; here, scanned.
+: >"$TEST_WORK/known_hosts"
+for h in panda pi; do ssh-keyscan -T 5 "${IP[$h]}" >>"$TEST_WORK/known_hosts" 2>/dev/null; done
+
+# --- this machine as Pi ----------------------------------------------------------------
+
+export INFRA_INVENTORY=$REPO/tests/inventory
+export INFRA_PRIVATE_DIR=$REPO/tests/private
+export INFRA_CACHE_DIR=$TEST_WORK/pi/cache
+export INFRA_CONFIG_DIR=$TEST_WORK/pi/config
+export INFRA_KNOWN_HOSTS=$TEST_WORK/known_hosts
+export INFRA_NO_PULL=1
+export PUSHOVER_API_URL=http://$GATEWAY:8099/pushover
+export ANSIBLE_SSH_ARGS="-o ControlMaster=auto -o ControlPersist=60s -o BatchMode=yes -o UserKnownHostsFile=$TEST_WORK/known_hosts -o IdentityFile=$TEST_WORK/keys/pi -o IdentitiesOnly=yes"
+cat >"$INFRA_CONFIG_DIR/notify.json" <<EOF
+{"pushover": {"token": "test-app-token", "user": "test-user-key",
+  "e2ee_key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"},
+ "healthchecks": {"run_started": "http://$GATEWAY:8099/ping/run-started",
+  "run_finished": "http://$GATEWAY:8099/ping/run-finished"}}
+EOF
+infra_run() { python3 "$REPO/bin/infra-run" "$@"; }
+last_result() { # <host>: the newest result file of that host
+  find "$INFRA_CACHE_DIR/runs" -name "$1.json" -printf '%T@ %p\n' | sort -n | tail -n1 | cut -d' ' -f2-
+}
+result_field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$(last_result "$1")" "$2"; }
+running() { on "$1" docker ps --filter "label=com.docker.compose.project=$2" --filter status=running -q | grep -c . || true; }
+pushovers() { grep -c '"/pushover"' "$TEST_WORK/requests.jsonl" 2>/dev/null || true; }
+
+# --- scenarios ---------------------------------------------------------------------------
+
+step "Setup of the cloud VM"
+infra_run setup authentik || fail "setup authentik"
+[[ $(running authentik proxy) -ge 1 && $(running authentik web) -ge 1 ]] || fail "stacks not running after setup"
+on authentik test -f /opt/stacks/proxy/config/placed.txt || fail "file from infra-ansible not placed"
+on authentik grep -q EXTRA /opt/stacks/proxy/compose.extra.yaml || fail "file from another stack not placed"
+[[ $(on authentik cat /srv/secrets/web/token) == test-token ]] || fail "secret not written"
+[[ $(on authentik stat -c %a /srv/secrets/web/token) == 400 ]] || fail "secret mode"
+on authentik grep -q '^AllowUsers admin ansible$' /etc/ssh/sshd_config.d/00-ansible.conf || fail "sshd settings"
+on authentik test -e /etc/ssh/sshd_config.d/00-user-data.conf && fail "first-login's sshd file not removed"
+[[ $(on authentik getent passwd debian | cut -d: -f7) == /usr/sbin/nologin ]] || fail "default user still has a shell"
+[[ $(on authentik passwd -S debian | awk '{print $2}') == L ]] || fail "default user not locked"
+[[ $(on authentik passwd -S root | awk '{print $2}') == L ]] || fail "root not locked on a cloud VM"
+on authentik systemctl is-active -q heartbeat.timer || fail "heartbeat timer"
+on authentik dpkg -s unattended-upgrades >/dev/null 2>&1 && fail "unattended-upgrades still installed"
+pass "authentik set up: stacks, files, secrets, users, sshd, heartbeat"
+
+step "Refuses anything but one named host"
+for args in "-e target=all" "-e target=authentik,panda" ""; do
+  # shellcheck disable=SC2086
+  if ANSIBLE_CONFIG=$REPO/ansible.cfg "$INFRA_CACHE_DIR/venv/bin/ansible-playbook" -i "$INFRA_INVENTORY" \
+    "$REPO/playbooks/stacks-down.yml" $args >/dev/null 2>&1; then
+    fail "stacks-down ran with '$args'"
+  fi
+done
+[[ $(running authentik web) -ge 1 ]] || fail "a refused stacks-down stopped something"
+pass "stacks-down refuses a group, a pattern and no target"
+
+step "Daily run, every host"
+infra_run daily || fail "daily run"
+for h in "${HOSTS[@]}"; do [[ $(result_field "$h" status) == ok ]] || fail "$h: $(result_field "$h" status)"; done
+grep -q '/ping/run-started' "$TEST_WORK/requests.jsonl" || fail "no run-started ping"
+grep -q '/ping/run-finished' "$TEST_WORK/requests.jsonl" || fail "no run-finished ping"
+[[ $(running panda web) -ge 1 ]] || fail "panda's stack not running"
+for h in "${HOSTS[@]}"; do
+  on "$h" borg-run list --short | grep -q "^$h-" || fail "$h: no Borg archive"
+done
+[[ $(on panda passwd -S root | awk '{print $2}') != L ]] || fail "root locked on a host at home"
+on pi test -x /usr/local/bin/infra-run || fail "pi: infra-run wrapper"
+on pi systemctl is-enabled -q infra-daily.timer || fail "pi: daily timer"
+[[ $(on pi stat -c %a /home/ansible/.config/infra/notify.json) == 600 ]] || fail "pi: notify.json mode"
+on pi systemctl cat infra-daily.timer | grep -q 'OnCalendar=\*-\*-\* 05:00:00 America/New_York' || fail "pi: timer schedule"
+(($(pushovers) == 0)) || fail "a healthy run sent a Pushover"
+pass "daily run: every host ok, backups taken, pings sent, no notification"
+
+step "Sync deploys only what changed"
+before_proxy=$(on authentik docker inspect -f '{{.Id}}' proxy-proxy-1)
+before_web=$(on authentik docker inspect -f '{{.Id}}' web-web-1)
+TEST_MESSAGE=changed infra_run sync authentik || fail "sync"
+[[ $(on authentik docker inspect -f '{{.Id}}' proxy-proxy-1) == "$before_proxy" ]] || fail "unchanged stack redeployed"
+[[ $(on authentik docker inspect -f '{{.Id}}' web-web-1) != "$before_web" ]] || fail "changed stack not redeployed"
+on authentik docker exec web-web-1 cat /tmp/index.html | grep -q changed || fail "new setting not applied"
+pass "sync redeployed web only"
+
+step "A changed repository is deployed by a sync"
+sed -i 's/start_period: 5s/start_period: 6s/' "$TEST_WORK/repos/stack-web/compose.yaml"
+commit "$TEST_WORK/repos/stack-web" "change"
+TEST_MESSAGE=changed infra_run sync panda || fail "sync panda"
+on panda grep -q 'start_period: 6s' /opt/stacks/web/compose.yaml || fail "new commit not deployed"
+pass "sync deployed the new commit"
+
+step "Stacks down and up touch one host only"
+infra_run stacks-down panda || fail "stacks-down"
+(($(running panda web) == 0)) || fail "panda's stacks still running"
+[[ $(running authentik web) -ge 1 ]] || fail "stacks-down on panda stopped authentik's"
+infra_run stacks-up panda || fail "stacks-up"
+[[ $(running panda web) -ge 1 ]] || fail "panda's stacks not started"
+pass "stacks-down/up acted on panda alone"
+
+step "A failed host skips the hosts that depend on it"
+count=$(pushovers)
+TEST_PANDA_FAIL=1 infra_run daily && fail "the daily run passed with panda failing"
+[[ $(result_field authentik status) == ok ]] || fail "authentik should carry on"
+[[ $(result_field panda status) == failed ]] || fail "panda should have failed"
+# An unhealthy container fails `up --wait`, in the start step.
+[[ $(result_field panda step) == start ]] || fail "panda failed at $(result_field panda step), not start"
+newest=$(find "$INFRA_CACHE_DIR/runs" -maxdepth 1 -name '*-daily' | sort | tail -n1)
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["hosts"]["pi"]; assert s["status"]=="skipped", s' "$newest/summary.json" \
+  || fail "pi was not skipped"
+(($(pushovers) == count + 1)) || fail "expected one Pushover, got $(($(pushovers) - count))"
+python3 - "$TEST_WORK/requests.jsonl" "$REPO/bin" <<'PY' || fail "the Pushover was not encrypted as expected"
+import json, sys
+sys.path.insert(0, sys.argv[2])
+import pushover_e2ee
+req = [json.loads(l) for l in open(sys.argv[1]) if '"/pushover"' in l][-1]["form"]
+assert req["encrypted"] == "1" and req["token"] == "test-app-token", req
+key = pushover_e2ee.parse_key("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+title, message = (pushover_e2ee.decrypt_field(key, req[k]) for k in ("title", "message"))
+assert title.startswith("panda failed"), title
+assert "Skipped: pi" in message, message
+print(f"  Pushover: {title!r} / {message!r}")
+PY
+infra_run daily panda || fail "panda did not recover"
+pass "panda failed, pi skipped, authentik carried on, one encrypted Pushover"
+
+step "A failed Borg backup skips the upgrade and keeps the apps running"
+docker stop infra-test-storagebox >/dev/null
+count=$(pushovers)
+infra_run daily || fail "a failed backup failed the run"
+[[ $(result_field authentik status) == ok ]] || fail "authentik should count as healthy"
+[[ $(result_field authentik backup_failed) == True ]] || fail "backup failure not recorded"
+[[ $(running authentik web) -ge 1 ]] || fail "apps not running after a failed backup"
+(($(pushovers) > count)) || fail "no Pushover for the failed backup"
+docker start infra-test-storagebox >/dev/null
+pass "backup failure reported, upgrade skipped, apps running"
+
+step "A stack removed from the inventory is taken down"
+mkdir -p "$TEST_WORK/inventory-removed"
+cp -r "$REPO/tests/inventory/." "$TEST_WORK/inventory-removed/"
+python3 - "$TEST_WORK/inventory-removed/host_vars/authentik.yml" <<'PY'
+import sys, yaml
+p = sys.argv[1]; d = yaml.safe_load(open(p))
+d["stacks"] = [s for s in d["stacks"] if s["name"] != "proxy"]
+yaml.safe_dump(d, open(p, "w"), sort_keys=False)
+PY
+INFRA_INVENTORY=$TEST_WORK/inventory-removed infra_run sync authentik || fail "sync after removal"
+(($(running authentik proxy) == 0)) || fail "removed stack still running"
+on authentik test -e /opt/stacks/proxy && fail "removed stack's files still there"
+[[ $(running authentik web) -ge 1 ]] || fail "the other stack stopped"
+pass "removed stack taken down, the other untouched"
+
+step "Check mode changes nothing"
+before_web=$(on panda docker inspect -f '{{.Id}}' web-web-1)
+archives=$(on panda borg-run list --short | wc -l)
+infra_run daily --check panda || fail "check-mode daily run"
+[[ $(result_field panda status) == ok ]] || fail "check mode: $(result_field panda status)"
+[[ $(on panda docker inspect -f '{{.Id}}' web-web-1) == "$before_web" ]] || fail "check mode restarted a stack"
+[[ $(on panda borg-run list --short | wc -l) == "$archives" ]] || fail "check mode made a backup"
+pass "check mode ran the daily run and changed nothing"
+
+step "A key list with no key changes nothing"
+git -C "$TEST_WORK/repos/ssh-pubkeys" rm -q automation/pi-ansible.pub
+commit "$TEST_WORK/repos/ssh-pubkeys" "remove the key"
+infra_run sync authentik && fail "sync accepted an empty key list"
+on authentik grep -q pi-ansible /etc/ssh/authorized_keys/ansible || fail "installed keys changed"
+pass "empty key list refused, keys kept"

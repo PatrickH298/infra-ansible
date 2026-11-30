@@ -1,0 +1,16 @@
+# Pi: the Ansible control node. Raspberry Pi OS Lite (Debian 13).
+# roles/control sets up infra-run, its timer and its notifications.
+
+stacks: []
+docker_enabled: false
+
+# Pi reboots, when an update needs it, as the very last step of the daily
+# run (infra-run), not in the middle of it.
+maintenance_reboot: false
+maintenance_reboot_last: true
+
+# Only Pi's own secrets: the rest of Pi can be rebuilt from these repositories.
+borg_paths:
+  - "{{ control_home }}/.config/infra"
+  - "{{ control_home }}/.ssh"
+  - "{{ control_home }}/.git-credentials"

@@ -1,0 +1,53 @@
+# One backup: create an archive of borg_paths (or borg_backup_paths, which
+# roles/zfs sets on Nexus to the mounted snapshots), then prune to the last
+# borg_keep_last archives and compact. Any failure here, the repository not
+# answering included, is a failed backup (playbooks/daily.yml).
+
+- name: Check the repository
+  ansible.builtin.command: borg-run info --json
+  register: borg_info
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Create the repository
+  ansible.builtin.command: borg-run init --encryption=repokey-blake2 --make-parent-dirs
+  when:
+    - borg_info.rc != 0
+    - borg_init_if_missing
+    - "'does not exist' in borg_info.stderr"
+  changed_when: true
+
+- name: Stop if the repository cannot be reached
+  ansible.builtin.fail:
+    msg: "Borg cannot open {{ borg_repo }}: {{ borg_info.stderr | trim | truncate(500) }}"
+  when:
+    - borg_info.rc != 0
+    - not (borg_init_if_missing and 'does not exist' in borg_info.stderr)
+
+- name: Back up
+  ansible.builtin.command:
+    argv: >-
+      {{ ['borg-run', 'create', '--stats', '--one-file-system', '--exclude-caches',
+          '--compression', borg_compression, '--lock-wait', '600']
+         + (borg_exclude | map('regex_replace', '^', '--exclude=') | list)
+         + ['::' ~ borg_archive_prefix ~ '-{now:%Y-%m-%dT%H:%M:%S}']
+         + (borg_backup_paths | default(borg_paths)) }}
+  register: borg_create
+  # 1 is a warning (a file vanished while being read, for example).
+  failed_when: borg_create.rc not in [0, 1]
+  changed_when: true
+
+- name: Prune to the last borg_keep_last archives
+  ansible.builtin.command:
+    argv: [borg-run, prune, --lock-wait, "600", --keep-last, "{{ borg_keep_last }}", --glob-archives, "{{ borg_archive_prefix }}-*"]
+  register: borg_prune
+  failed_when: borg_prune.rc not in [0, 1]
+  changed_when: true
+
+- name: Compact the repository
+  ansible.builtin.command:
+    argv: [borg-run, compact, --lock-wait, "600"]
+  register: borg_compact
+  failed_when: borg_compact.rc not in [0, 1]
+  changed_when: true

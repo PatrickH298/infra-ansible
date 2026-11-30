@@ -1,0 +1,4 @@
+# This host's healthchecks.io ping URL (vault). The check expects a ping every
+# 5 minutes and alerts after 15 without one (set on healthchecks.io).
+heartbeat_url: ""
+heartbeat_interval: 5min

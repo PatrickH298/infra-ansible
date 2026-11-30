@@ -1,0 +1,4 @@
+# Users allowed to log in over SSH: roles/users' logins.
+sshd_allow_users: "{{ users_logins | map(attribute='name') | list }}"
+# Remove the certificate authority Lightsail's browser-based SSH relies on.
+sshd_disable_lightsail_ca: false

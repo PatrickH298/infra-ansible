@@ -1,0 +1,19 @@
+# Panda: Technitium DNS for Nexus and Pi, and the public stacks at home.
+# Debian 13 on bare metal.
+
+# Panda's stacks, as in authentik.yml (roles/stacks/README.md explains every
+# key). Started in this order and stopped in reverse.
+stacks: []
+
+# Apps stopped: every Docker volume, and the home directories.
+borg_paths:
+  - /var/lib/docker/volumes
+  - /home
+
+maintenance_reboot: true
+
+# Panda's health check also asks Technitium, from Pi, at the address in
+# hosts.yml: each query must get an answer.
+stacks_health_dns_queries:
+  - name: deb.debian.org
+    type: A

@@ -1,0 +1,11 @@
+# Managed by Ansible (roles/control).
+[Unit]
+Description=Daily maintenance run at {{ control_daily_time }} ({{ control_daily_timezone }})
+
+[Timer]
+OnCalendar=*-*-* {{ control_daily_time }}:00 {{ control_daily_timezone }}
+# A missed window is not made up at boot: it would cause downtime in the day.
+Persistent=false
+
+[Install]
+WantedBy=timers.target

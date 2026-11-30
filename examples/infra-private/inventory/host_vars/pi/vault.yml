@@ -1,0 +1,6 @@
+# EXAMPLE ONLY: encrypt with ansible-vault before committing real values.
+vault_heartbeat_url: https://hc-ping.com/replace-me
+vault_borg_passphrase: replace-me
+# The private key of this host's Storage Box sub-account (ed25519): the
+# whole key file, as a block (vault_borg_ssh_key: |, then the file indented).
+vault_borg_ssh_key: replace-me

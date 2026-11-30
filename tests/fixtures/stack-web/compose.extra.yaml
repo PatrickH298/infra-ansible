@@ -1,0 +1,5 @@
+# Placed into the proxy stack by Ansible (a file from another stack).
+services:
+  proxy:
+    environment:
+      EXTRA: from-the-web-stack

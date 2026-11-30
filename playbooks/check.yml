@@ -1,0 +1,38 @@
+# Checks the inventory without connecting to any host: every host's stack
+# list, and maintenance_order (every host exactly once, dependencies earlier
+# in the order). CI runs it; so does infra-run before every run.
+
+- name: Check maintenance_order
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check that maintenance_order names every host once, dependencies first
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - maintenance_order | map(attribute='host') | sort == groups['all'] | sort
+          - maintenance_order | map(attribute='host') | unique | length == maintenance_order | length
+          - >-
+            maintenance_order | map(attribute='depends_on', default=[]) | flatten
+            | reject('in', groups['all']) | list | length == 0
+        fail_msg: "maintenance_order (group_vars/all.yml) must name every host in hosts.yml exactly once."
+
+    - name: Check that each host depends only on hosts maintained before it
+      ansible.builtin.assert:
+        quiet: true
+        that: >-
+          item.depends_on | default([]) | reject('in', maintenance_order[:index] | map(attribute='host')) | list | length == 0
+        fail_msg: "{{ item.host }} depends on a host maintained after it."
+      loop: "{{ maintenance_order }}"
+      loop_control:
+        index_var: index
+        label: "{{ item.host }}"
+
+- name: Check each host's stacks
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Check the stack list
+      ansible.builtin.include_role:
+        name: stacks
+        tasks_from: validate

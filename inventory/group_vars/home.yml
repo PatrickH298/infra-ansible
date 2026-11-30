@@ -1,0 +1,5 @@
+# The machines at home: Panda, Nexus and Pi, taken over in place.
+
+# Root keeps its password for the console (emergency mode asks for it). SSH
+# still refuses root, and admin and ansible have no password at all.
+users_lock_root: false

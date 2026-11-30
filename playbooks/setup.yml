@@ -1,0 +1,83 @@
+# The setup run of a cloud VM, after Terraform creates or rebuilds it:
+# everything the minimal user_data does not do. The data disk (formatted
+# only if blank), users and SSH, Docker, swap, the Borg client, every update
+# (and a reboot if one is needed), then the stacks. A rebuilt VM comes back
+# from its data disk.
+#
+#   infra-run setup <host>   (also replaces the host's old SSH host key)
+
+- name: Check the target
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check the target
+      ansible.builtin.import_tasks: tasks/target.yml
+
+    - name: Only cloud VMs are set up from scratch
+      ansible.builtin.assert:
+        that: target in groups['cloud']
+        fail_msg: "{{ target }} is not a cloud VM: hosts at home are taken over in place by the daily run."
+        quiet: true
+
+- name: Set up
+  hosts: "{{ target | default('no-target-given') }}"
+  become: true
+  vars:
+    infra_stack_names: "{{ (stacks | default([]) + private_stacks | default([])) | map(attribute='name') | list }}"
+  tasks:
+    - name: Set up the VM
+      block:
+        - name: "Step: configure"
+          ansible.builtin.set_fact:
+            infra_step: configure
+
+        - name: Configure the host
+          ansible.builtin.include_tasks: tasks/configure.yml
+
+        - name: "Step: upgrade"
+          ansible.builtin.set_fact:
+            infra_step: upgrade
+
+        - name: Install every update
+          ansible.builtin.include_role:
+            name: upgrade
+
+        - name: Reboot if an update needs it
+          ansible.builtin.include_role:
+            name: upgrade
+            tasks_from: reboot
+
+        - name: "Step: deploy"
+          ansible.builtin.set_fact:
+            infra_step: deploy
+
+        - name: Stage, pull and start the stacks
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: "{{ item }}"
+          loop: [validate, prepare, pull, up]
+
+        - name: "Step: health"
+          ansible.builtin.set_fact:
+            infra_step: health
+
+        - name: Health check
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: health
+
+        - name: Done
+          ansible.builtin.set_fact:
+            infra_status: ok
+
+      rescue:
+        - name: Note the failure
+          ansible.builtin.include_tasks: tasks/failed.yml
+
+        - name: Fail the host
+          ansible.builtin.fail:
+            msg: "Step {{ infra_step }} failed: {{ infra_failed_task }}: {{ infra_failed_message }}"
+
+      always:
+        - name: Record the result
+          ansible.builtin.include_tasks: tasks/result.yml

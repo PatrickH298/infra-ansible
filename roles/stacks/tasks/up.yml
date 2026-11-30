@@ -1,0 +1,49 @@
+# Starts the stacks, first listed first. With stacks_promote (the daily run
+# and a sync), the staged version replaces the running one's files first;
+# without it (stacks up), the stacks start from the files already there.
+# stacks_to_deploy narrows it (playbooks/sync.yml).
+
+- name: Replace each stack's files with the staged version
+  ansible.builtin.command:
+    argv: >-
+      {{ ['rsync', '--archive', '--delete', '--checksum', '--itemize-changes']
+         + (stacks_all | selectattr('name', 'eq', item) | map(attribute='preserve', default=[]) | first
+            | map('regex_replace', '^(.*)$', '--filter=P /\1') | list)
+         + [stacks_root ~ '/.next/' ~ item ~ '/', stacks_root ~ '/' ~ item ~ '/'] }}
+  loop: "{{ stacks_to_deploy | default(stacks_names) }}"
+  register: stacks_promoted
+  changed_when: stacks_promoted.stdout | length > 0
+  when: stacks_promote | default(true)
+
+- name: Find the stacks deployed here
+  ansible.builtin.stat:
+    path: "{{ stacks_root }}/{{ item }}/.env"
+  loop: "{{ stacks_to_deploy | default(stacks_names) }}"
+  register: stacks_present
+
+# stacks up only starts what was deployed before.
+- name: Note which stacks to start
+  ansible.builtin.set_fact:
+    stacks_starting: "{{ stacks_present.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+
+- name: Start each stack and wait until it is healthy
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - --project-name
+      - "{{ item }}"
+      - up
+      - --detach
+      - --wait
+      - --wait-timeout
+      - "{{ stacks_all | selectattr('name', 'eq', item) | map(attribute='wait_timeout', default=stacks_wait_timeout) | first }}"
+      - --remove-orphans
+      - --quiet-pull
+    chdir: "{{ stacks_root }}/{{ item }}"
+  loop: "{{ stacks_starting }}"
+  changed_when: true
+
+- name: Note that the stacks are running
+  ansible.builtin.set_fact:
+    stacks_stopped: false

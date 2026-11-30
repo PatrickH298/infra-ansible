@@ -1,0 +1,552 @@
+#!/usr/bin/python3
+"""infra-run: runs infra-ansible's playbooks from Pi, one host at a time.
+
+  infra-run daily [--check] [HOST]  the daily maintenance run: every host in
+                                    maintenance_order, skipping the hosts that
+                                    depend on one that failed (the timer runs
+                                    this at 05:00); with HOST, that host alone
+  infra-run sync HOST [--check]     deploy what changed on one host
+  infra-run setup HOST              set up a new or rebuilt cloud VM (replaces
+                                    its old SSH host key)
+  infra-run stacks-down HOST        stop every stack on one host, for a reboot
+  infra-run stacks-up HOST          start them again and check their health
+  infra-run fetch                   fetch every repository, nothing else
+  infra-run status                  how the last runs went
+  infra-run notify-test             send a test notification and pings
+
+Every command first brings infra-ansible and infra-private up to date (git
+pull --ff-only; on failure it carries on with the checkout it has), installs
+the pinned Ansible and collections when they changed, and fetches the
+repositories the playbooks send to hosts.
+
+Only the daily run notifies: Pushover (end-to-end encrypted) for what needs
+you to act, healthchecks.io pings when it starts and when it finishes.
+Everything else goes to the journal (journalctl -t infra-run, and -u
+infra-daily.service for the timer's runs). README.md, "Pi", has the layout.
+"""
+
+import argparse
+import datetime
+import fcntl
+import hashlib
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "bin"))
+import pushover_e2ee  # noqa: E402
+
+HOME = Path.home()
+# INFRA_INVENTORY replaces this repository's inventory (the tests use their own).
+INVENTORY = Path(os.environ.get("INFRA_INVENTORY", REPO / "inventory"))
+PRIVATE = Path(os.environ.get("INFRA_PRIVATE_DIR", REPO.parent / "infra-private"))
+CACHE = Path(os.environ.get("INFRA_CACHE_DIR", HOME / ".cache/infra"))
+CONFIG = Path(os.environ.get("INFRA_CONFIG_DIR", HOME / ".config/infra"))
+VENV = CACHE / "venv"
+COLLECTIONS = CACHE / "collections"
+VAULT_KEY = CONFIG / "vault-key"
+NOTIFY = CONFIG / "notify.json"
+# Pi's known_hosts (INFRA_KNOWN_HOSTS for the tests' own).
+KNOWN_HOSTS = Path(os.environ.get("INFRA_KNOWN_HOSTS", HOME / ".ssh/known_hosts"))
+RUNS = CACHE / "runs"
+QUEUE = CACHE / "pushover-queue.jsonl"
+RUNS_KEPT = 60
+
+# ansible-playbook exit codes.
+RC_UNREACHABLE = 4
+
+UNDER_SYSTEMD = "INVOCATION_ID" in os.environ
+
+
+# --- logging -------------------------------------------------------------------
+
+
+def log(event, **fields):
+    """One structured line (logfmt) on stderr, and in the journal."""
+    parts = [f"event={event}"]
+    for key, value in fields.items():
+        text = str(value)
+        if not text or any(c in text for c in ' "=\t\n'):
+            text = json.dumps(text)
+        parts.append(f"{key}={text}")
+    line = " ".join(parts)
+    print(f"infra-run: {line}", file=sys.stderr, flush=True)
+    # Under systemd stderr is the journal already; by hand, add it there too.
+    if not UNDER_SYSTEMD and shutil.which("logger"):
+        subprocess.run(["logger", "-t", "infra-run", "--", line], check=False)
+
+
+LAST_ERROR = []
+
+
+def die(message):
+    log("error", message=message)
+    LAST_ERROR.append(message)
+    sys.exit(1)
+
+
+# --- configuration -------------------------------------------------------------
+
+
+def load_yaml(path):
+    import yaml
+
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def maintenance_order():
+    """[(host, [dependencies])] from group_vars/all.yml."""
+    order = load_yaml(INVENTORY / "group_vars/all.yml").get("maintenance_order") or []
+    return [(entry["host"], list(entry.get("depends_on") or [])) for entry in order]
+
+
+def host_vars_in_hosts_file(host):
+    """A host's variables as written in inventory/hosts.yml."""
+
+    def walk(group):
+        hosts = (group or {}).get("hosts") or {}
+        if host in hosts:
+            return hosts[host] or {}
+        for child in ((group or {}).get("children") or {}).values():
+            found = walk(child)
+            if found is not None:
+                return found
+        return None
+
+    return walk(load_yaml(INVENTORY / "hosts.yml").get("all")) or {}
+
+
+def host_address(host):
+    return host_vars_in_hosts_file(host).get("ansible_host")
+
+
+def known_host(host):
+    names = [h for h, _ in maintenance_order()]
+    if host not in names:
+        die(f"unknown host {host!r}: one of {', '.join(names)}")
+    return host
+
+
+def dependents(order, host):
+    """Every host that depends on host, directly or through another."""
+    found = []
+    for name, deps in order:
+        if host in deps or any(d in found for d in deps):
+            found.append(name)
+    return found
+
+
+def notify_settings():
+    try:
+        return json.loads(NOTIFY.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        log("warning", message=f"cannot read {NOTIFY}: {error}")
+        return {}
+
+
+# --- notifications -------------------------------------------------------------
+
+
+def pushover(title, message, priority=0):
+    """Sends one Pushover notification; queues it if that fails (Panda's DNS
+    may be down), to be sent at the end of this run or the start of the next."""
+    settings = notify_settings().get("pushover")
+    log("notify", title=title, message=message)
+    if not settings:
+        log("warning", message=f"no Pushover settings in {NOTIFY}: notification only logged")
+        return
+    try:
+        pushover_e2ee.send(settings, message, title=title, priority=priority)
+    except (RuntimeError, ValueError, KeyError) as error:
+        log("warning", message=f"Pushover failed, queued for later: {error}")
+        with QUEUE.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"title": title, "message": message, "priority": priority, "time": now_iso()}) + "\n")
+
+
+def flush_queue():
+    """Sends notifications that could not be sent before."""
+    if not QUEUE.exists():
+        return
+    settings = notify_settings().get("pushover")
+    if not settings:
+        return
+    pending = [json.loads(line) for line in QUEUE.read_text(encoding="utf-8").splitlines() if line.strip()]
+    left = []
+    for item in pending:
+        try:
+            pushover_e2ee.send(
+                settings, f"{item['message']} (from {item['time']})", title=item["title"], priority=item.get("priority", 0), attempts=1
+            )
+            log("notify-sent-late", title=item["title"])
+        except (RuntimeError, ValueError, KeyError) as error:
+            log("warning", message=f"queued Pushover still failing: {error}")
+            left.append(item)
+    if left:
+        QUEUE.write_text("".join(json.dumps(i) + "\n" for i in left), encoding="utf-8")
+    else:
+        QUEUE.unlink()
+
+
+def ping(check):
+    """Pings a healthchecks.io check of the daily run (run_started or run_finished)."""
+    url = (notify_settings().get("healthchecks") or {}).get(check)
+    if not url:
+        log("warning", message=f"no healthchecks.io URL for {check} in {NOTIFY}")
+        return
+    last = None
+    for attempt in range(3):
+        if attempt:
+            time.sleep(5 * attempt)
+        try:
+            with urllib.request.urlopen(url, timeout=10):
+                log("ping", check=check)
+                return
+        except (urllib.error.URLError, OSError) as error:
+            last = error
+    log("warning", message=f"healthchecks.io ping {check} failed: {last}")
+
+
+# --- running things ------------------------------------------------------------
+
+
+def now_iso():
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def run(argv, **kwargs):
+    log("exec", command=" ".join(shlex.quote(str(a)) for a in argv))
+    return subprocess.run([str(a) for a in argv], check=False, **kwargs)
+
+
+def lock(wait_seconds):
+    """Holds CACHE/lock for the rest of the process: one run at a time."""
+    CACHE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    handle = open(CACHE / "lock", "w")  # noqa: SIM115 (held until exit)
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return handle
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                die("another infra-run is still running")
+            log("waiting", message="another infra-run is running")
+            time.sleep(30)
+
+
+def git_pull(path):
+    if not (path / ".git").is_dir():
+        log("warning", message=f"{path} is not a git checkout: using it as it is")
+        return
+    result = run(["git", "-C", path, "pull", "--ff-only", "--quiet"], env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    if result.returncode != 0:
+        log("warning", message=f"could not update {path}: carrying on with the checkout it has")
+
+
+def file_hash(path):
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return ""
+
+
+def update_checkouts(argv):
+    """git pull both repositories; runs the new infra-run if it changed."""
+    if os.environ.get("INFRA_RUN_UPDATED") == "1" or os.environ.get("INFRA_NO_PULL") == "1":
+        return
+    before = file_hash(Path(__file__).resolve())
+    git_pull(REPO)
+    if PRIVATE.exists():
+        git_pull(PRIVATE)
+    if file_hash(Path(__file__).resolve()) != before:
+        log("updated", message="infra-run changed: running the new version")
+        os.execve(sys.executable, [sys.executable, str(Path(__file__).resolve()), *argv], {**os.environ, "INFRA_RUN_UPDATED": "1"})
+
+
+def ensure_tools():
+    """The pinned ansible-core (requirements.txt) and collections
+    (requirements.yml), installed again whenever either file changes."""
+    stamp = VENV / ".infra-requirements"
+    wanted = file_hash(REPO / "requirements.txt") + file_hash(REPO / "requirements.yml")
+    if stamp.exists() and stamp.read_text().strip() == wanted:
+        return
+    log("install", message="installing the pinned Ansible and collections")
+    if not (VENV / "bin/python3").exists():
+        if run([sys.executable, "-m", "venv", VENV]).returncode != 0:
+            die("could not create the virtualenv")
+    pip = [VENV / "bin/pip", "install", "--quiet", "--require-hashes", "--no-deps", "-r", REPO / "requirements.txt"]
+    if run(pip).returncode != 0:
+        die("could not install requirements.txt")
+    galaxy = [VENV / "bin/ansible-galaxy", "collection", "install", "--force", "-r", REPO / "requirements.yml", "-p", COLLECTIONS]
+    if run(galaxy, stdout=subprocess.DEVNULL).returncode != 0:
+        die("could not install requirements.yml")
+    stamp.write_text(wanted + "\n")
+
+
+def ansible_env():
+    env = {
+        **os.environ,
+        "ANSIBLE_CONFIG": str(REPO / "ansible.cfg"),
+        "ANSIBLE_COLLECTIONS_PATH": str(COLLECTIONS),
+        "INFRA_CACHE_DIR": str(CACHE),
+        "INFRA_PRIVATE_DIR": str(PRIVATE),
+        "ANSIBLE_FORCE_COLOR": "0" if UNDER_SYSTEMD else os.environ.get("ANSIBLE_FORCE_COLOR", "1"),
+    }
+    if VAULT_KEY.exists():
+        env["ANSIBLE_VAULT_PASSWORD_FILE"] = str(VAULT_KEY)
+    return env
+
+
+def playbook(name, extra=(), target=None, result_file=None):
+    argv = [VENV / "bin/ansible-playbook", "-i", INVENTORY]
+    if (PRIVATE / "inventory").is_dir():
+        argv += ["-i", PRIVATE / "inventory"]
+    argv.append(REPO / "playbooks" / f"{name}.yml")
+    if target:
+        argv += ["-e", f"target={target}"]
+    if result_file:
+        argv += ["-e", f"infra_result_file={result_file}"]
+    argv += list(extra)
+    return run(argv, cwd=REPO, env=ansible_env()).returncode
+
+
+def prepare(argv, hosts=None, wait=0, locked=None):
+    """What every command does first. Returns the lock. locked() runs as soon
+    as the lock is held (the daily run's start ping)."""
+    handle = lock(wait)
+    if locked:
+        locked()
+    update_checkouts(argv)
+    ensure_tools()
+    if playbook("check") != 0:
+        die("the inventory does not pass playbooks/check.yml")
+    extra = ["-e", json.dumps({"fetch_hosts": hosts})] if hosts else []
+    if playbook("fetch", extra) != 0:
+        log("warning", message="fetching failed: carrying on with the checkouts there are")
+    return handle
+
+
+def new_run_dir(kind):
+    RUNS.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = RUNS / f"{datetime.datetime.now():%Y-%m-%dT%H%M%S}-{kind}"
+    path.mkdir(mode=0o700)
+    for old in sorted(p for p in RUNS.iterdir() if p.is_dir())[:-RUNS_KEPT]:
+        shutil.rmtree(old, ignore_errors=True)
+    return path
+
+
+def run_host(name, host, run_dir, extra=()):
+    """Runs one playbook against one host; returns its result."""
+    started = time.monotonic()
+    result_file = run_dir / f"{host}.json"
+    rc = playbook(name, extra, target=host, result_file=result_file)
+    try:
+        result = json.loads(result_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        # No result: the host was unreachable, or the run broke before it
+        # could write one.
+        result = {
+            "host": host,
+            "status": "unreachable" if rc == RC_UNREACHABLE else "failed",
+            "step": "connect" if rc == RC_UNREACHABLE else "",
+            "message": f"ansible-playbook exited with {rc} and wrote no result",
+        }
+    if rc != 0 and result.get("status") == "ok":
+        result["status"] = "failed"
+        result["message"] = f"ansible-playbook exited with {rc}"
+    result["seconds"] = round(time.monotonic() - started)
+    result_file.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    log("host", playbook=name, host=host, status=result["status"], step=result.get("step", ""), seconds=result["seconds"])
+    return result
+
+
+# --- commands ------------------------------------------------------------------
+
+
+def cmd_daily(args, argv):
+    order = maintenance_order()
+    hosts = [known_host(args.host)] if args.host else [h for h, _ in order]
+    check = ["--check", "--diff"] if args.check else []
+    notify = not args.check and not args.host
+
+    def started():
+        # Once re-executed after an update, the first process already pinged.
+        if notify and os.environ.get("INFRA_RUN_UPDATED") != "1":
+            ping("run_started")
+
+    try:
+        handle = prepare(argv, hosts=hosts, wait=3 * 3600, locked=started)  # noqa: F841 (the lock)
+    except SystemExit:
+        if notify:
+            pushover("Daily run stopped", f"The daily run could not start: {LAST_ERROR[-1] if LAST_ERROR else 'see the journal'}. No host was touched.", priority=1)
+        raise
+    if notify:
+        flush_queue()
+    run_dir = new_run_dir("daily-check" if args.check else "daily")
+    log("start", run="daily", hosts=",".join(hosts), check=bool(args.check))
+
+    results = {}
+    for host, deps in order:
+        if host not in hosts:
+            continue
+        broken = [d for d in deps if d in hosts and results.get(d, {}).get("status") != "ok"]
+        if broken:
+            results[host] = {"host": host, "status": "skipped", "because": broken}
+            log("host", playbook="daily", host=host, status="skipped", because=",".join(broken))
+            continue
+        result = results[host] = run_host("daily", host, run_dir, check)
+        if notify:
+            daily_notifications(order, result)
+
+    summary = {"run": "daily", "finished": now_iso(), "check": bool(args.check), "hosts": results}
+    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    log("finish", run="daily", **{h: r["status"] for h, r in results.items()})
+    if notify:
+        flush_queue()
+        # The run finished, whatever the hosts' results: failures went to
+        # Pushover, and this check only says whether runs finish.
+        ping("run_finished")
+        reboot_self_if_needed(results)
+    return 0 if all(r["status"] == "ok" for r in results.values()) else 1
+
+
+def daily_notifications(order, result):
+    host = result["host"]
+    skipped = dependents(order, host)
+    skipped_text = f" Skipped: {', '.join(skipped)}." if skipped else ""
+    status = result["status"]
+    if status == "unreachable":
+        pushover(f"{host} unreachable", f"Pi could not reach {host} ({host_address(host)}) for the daily run.{skipped_text}", priority=1)
+        return
+    if status != "ok":
+        detail = ": ".join(p for p in (result.get("task"), result.get("message")) if p)
+        pushover(f"{host} failed: {result.get('step') or 'daily run'}", f"Daily run, step {result.get('step') or '?'} failed. {detail}{skipped_text}".strip(), priority=1)
+        return
+    if result.get("backup_failed"):
+        if result.get("backup_method") == "zfs":
+            text = "Borg from the maintenance snapshot failed: {}. The apps are running."
+        else:
+            text = "Borg failed: {}. The upgrade was skipped; the apps are running."
+        pushover(f"{host}: backup failed", text.format(result.get("backup_message") or "see the journal"))
+    if result.get("needs_reboot") and not result.get("reboot_last"):
+        pushover(
+            f"{host} needs a reboot",
+            f"An update needs a reboot. infra-run stacks-down {host}, reboot"
+            + (", unlock over SSH" if host == "nexus" else "")
+            + f", then infra-run stacks-up {host}.",
+        )
+
+
+def reboot_self_if_needed(results):
+    for result in results.values():
+        # Only the host infra-run runs on, managed without SSH: Pi.
+        if host_vars_in_hosts_file(result["host"]).get("ansible_connection") != "local":
+            continue
+        if result.get("status") == "ok" and result.get("needs_reboot") and result.get("reboot_last"):
+            log("reboot", host=result["host"], message="an update needs a reboot: rebooting Pi in one minute")
+            run(["sudo", "-n", "/usr/sbin/shutdown", "-r", "+1", "infra-run: reboot for updates, after the daily run"])
+
+
+def cmd_single(args, argv):
+    host = known_host(args.host)
+    handle = prepare(argv, hosts=[host])  # noqa: F841 (the lock)
+    extra = ["--check", "--diff"] if getattr(args, "check", False) else []
+    if args.command == "setup":
+        address = host_address(host)
+        if address and not args.check:
+            # A rebuilt VM has a new host key: forget the old one and accept the
+            # new one, this time only (daily runs never accept a changed key).
+            run(["ssh-keygen", "-R", address, "-f", KNOWN_HOSTS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        extra += ["-e", json.dumps({"ansible_ssh_common_args": "-o StrictHostKeyChecking=accept-new"})]
+    run_dir = new_run_dir(f"{args.command}-{host}")
+    log("start", run=args.command, host=host)
+    result = run_host(args.command, host, run_dir, extra)
+    if result["status"] != "ok":
+        detail = ": ".join(p for p in (result.get("step"), result.get("task"), result.get("message")) if p)
+        print(f"\n{args.command} {host}: {result['status']} ({detail})", file=sys.stderr)
+        return 1
+    print(f"\n{args.command} {host}: ok", file=sys.stderr)
+    return 0
+
+
+def cmd_fetch(args, argv):
+    handle = prepare(argv)  # noqa: F841 (the lock)
+    return 0
+
+
+def cmd_status(args, argv):
+    if not RUNS.is_dir():
+        print("No runs yet.")
+        return 0
+    for path in sorted(p for p in RUNS.iterdir() if p.is_dir())[-10:]:
+        statuses = []
+        for result_file in sorted(path.glob("*.json")):
+            if result_file.name == "summary.json":
+                continue
+            result = json.loads(result_file.read_text(encoding="utf-8"))
+            statuses.append(f"{result['host']}={result['status']}")
+        print(f"{path.name:40} {' '.join(statuses) or '(nothing ran)'}")
+    if QUEUE.exists():
+        print(f"\nPushover notifications waiting to be sent: {len(QUEUE.read_text().splitlines())}")
+    return 0
+
+
+def cmd_notify_test(args, argv):
+    pushover("infra-run test", "A test notification from Pi, end-to-end encrypted.")
+    flush_queue()
+    for check in ("run_started", "run_finished"):
+        ping(check)
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="infra-run", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    daily = sub.add_parser("daily", help="the daily maintenance run")
+    daily.add_argument("host", nargs="?", help="only this host (no notifications)")
+    daily.add_argument("--check", action="store_true", help="check mode: show what would change, change nothing")
+    for name, text in (
+        ("sync", "deploy what changed on one host"),
+        ("setup", "set up a new or rebuilt cloud VM"),
+        ("stacks-down", "stop every stack on one host"),
+        ("stacks-up", "start every stack on one host"),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("host")
+        p.add_argument("--check", action="store_true", help="check mode: show what would change, change nothing")
+    sub.add_parser("fetch", help="fetch every repository")
+    sub.add_parser("status", help="how the last runs went")
+    sub.add_parser("notify-test", help="send a test notification and pings")
+
+    argv = sys.argv[1:]
+    args = parser.parse_args(argv)
+    if args.command in ("stacks-down", "stacks-up") and args.check:
+        parser.error("stacks-down and stacks-up have no check mode")
+    command = {
+        "daily": cmd_daily,
+        "sync": cmd_single,
+        "setup": cmd_single,
+        "stacks-down": cmd_single,
+        "stacks-up": cmd_single,
+        "fetch": cmd_fetch,
+        "status": cmd_status,
+        "notify-test": cmd_notify_test,
+    }[args.command]
+    return command(args, argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

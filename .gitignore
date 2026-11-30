@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Ansible
+*.retry
+collections/
+
+# Never commit vault keys or decrypted secrets here: this repository is public.
+vault-key
+*.vault-key
+.vault_pass*

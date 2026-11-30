@@ -1,0 +1,38 @@
+# Nexus: Vaultwarden, Forgejo (infra-private) and the private stacks.
+# Debian 13 on bare metal, encrypted ZFS on root.
+#
+# Nexus's private stacks are private_stacks in infra-private; stacks here
+# would be public ones (none yet).
+stacks: []
+
+# Booting needs the unlock passphrase (over SSH, dropbear in the initramfs),
+# so Ansible never reboots Nexus: Pushover says when an update needs it.
+maintenance_reboot: false
+
+# Nexus is backed up from ZFS snapshots instead of with its apps stopped: the
+# snapshot is taken while they are stopped, and Borg reads it after they are
+# back up.
+backup_method: zfs
+
+# The maintenance set, maint-YYYY-MM-DD: taken by Ansible in the daily window
+# with the apps stopped, recursively, in one atomic command. Borg backs up
+# exactly these. No dataset here may be inside another one listed.
+zfs_maintenance_datasets:
+  - hddpool/encrypted-parent/group-replicated
+  - nvmepool/encrypted-parent
+  - nvmepool/ROOT
+  - nvmepool/home
+zfs_maintenance_keep: 30
+
+# A manual sync snapshots the same datasets first (sync-YYYY-MM-DD-HHMM,
+# apps running); those are deleted after 48 hours.
+zfs_sync_keep_hours: 48
+
+# The frequent set, taken by sanoid (autosnap_..._frequently), recursively.
+# frequent_period is in minutes and can go lower, not higher: every 15
+# minutes over the same two days would be period 15 with 192 kept.
+zfs_frequent_datasets:
+  - hddpool
+  - nvmepool/encrypted-parent
+zfs_frequent_period: 60
+zfs_frequent_keep: 48

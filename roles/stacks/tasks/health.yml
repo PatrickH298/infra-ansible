@@ -1,0 +1,36 @@
+# The health check: every container of every stack running and healthy, or
+# finished successfully (one-shot containers), and, on Panda, DNS answering.
+
+- name: Check each stack's containers
+  ansible.builtin.command:
+    argv: [docker, compose, --project-name, "{{ item }}", ps, --all, --format, json]
+  loop: "{{ stacks_names }}"
+  register: stacks_ps
+  changed_when: false
+  check_mode: false
+  # Each line is one container. Good: running and healthy (or without a
+  # health check), or exited with status 0.
+  until: >-
+    stacks_ps.stdout_lines | length > 0
+    and (stacks_ps.stdout_lines | map('from_json') | selectattr('State', 'eq', 'running')
+         | selectattr('Health', 'in', ['', 'healthy']) | list | length)
+      + (stacks_ps.stdout_lines | map('from_json') | selectattr('State', 'eq', 'exited')
+         | selectattr('ExitCode', 'eq', 0) | list | length)
+      == stacks_ps.stdout_lines | length
+  retries: "{{ stacks_health_retries }}"
+  delay: "{{ stacks_health_delay }}"
+
+- name: Ask this host's DNS server, from Pi
+  ansible.builtin.command:
+    argv: [dig, +short, +time=3, +tries=2, "@{{ ansible_host }}", "{{ item.name }}", "{{ item.type | default('A') }}"]
+  loop: "{{ stacks_health_dns_queries }}"
+  loop_control:
+    label: "{{ item.name }} {{ item.type | default('A') }}"
+  delegate_to: localhost
+  become: false
+  register: stacks_dig
+  changed_when: false
+  check_mode: false
+  until: stacks_dig.rc == 0 and stacks_dig.stdout | trim | length > 0
+  retries: 12
+  delay: 10

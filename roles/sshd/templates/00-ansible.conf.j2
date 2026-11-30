@@ -1,0 +1,22 @@
+# Managed by Ansible (roles/sshd). SSH keys only, {{ sshd_allow_users | join(' and ') }} only.
+# Keys come from root-owned files that Ansible writes from ssh-pubkeys.
+#
+# sshd uses the first value it reads for a setting, and Debian's sshd_config
+# includes sshd_config.d/*.conf first: this file wins over anything after it.
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+HostbasedAuthentication no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+{% if sshd_disable_lightsail_ca %}
+# No certificate authorities: this turns off Lightsail's browser-based SSH.
+TrustedUserCAKeys none
+AuthorizedPrincipalsFile none
+{% endif %}
+AllowUsers {{ sshd_allow_users | join(' ') }}
+X11Forwarding no
+MaxAuthTries 3
+LoginGraceTime 30

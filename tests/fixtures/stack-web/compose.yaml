@@ -1,0 +1,40 @@
+# Test stack: a web server with a health check, a one-shot init container,
+# a named volume and a secret placed by Ansible.
+services:
+  init:
+    image: 172.29.250.21:5000/busybox:1.37
+    # busybox as PID 1 ignores SIGTERM; an init stops it at once.
+    init: true
+    command: ["sh", "-c", "date > /data/initialised"]
+    volumes:
+      - data:/data
+
+  web:
+    image: 172.29.250.21:5000/busybox:1.37
+    # busybox as PID 1 ignores SIGTERM; an init stops it at once.
+    init: true
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    command: ["sh", "-c", "echo \"$${MESSAGE}\" > /tmp/index.html && exec httpd -f -p 8080 -h /tmp"]
+    environment:
+      MESSAGE: ${MESSAGE:-hello}
+      FAIL: ${FAIL:-0}
+    secrets:
+      - token
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "[ \"$$FAIL\" = 0 ] && [ -s /run/secrets/token ] && wget -qO- http://127.0.0.1:8080/ >/dev/null"]
+      interval: 2s
+      timeout: 2s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+
+secrets:
+  token:
+    file: ./secrets/token
+
+volumes:
+  data:

@@ -1,0 +1,43 @@
+# The authentik VM (Lightsail, cloud-infra's "authentik").
+#
+# stacks: what runs here, started in this order and stopped in reverse.
+# roles/stacks/README.md explains every key.
+
+stacks:
+  - name: ingress
+    repo: https://github.com/PatrickH298/traefik-crowdsec
+    ref: main
+    wait_timeout: 600
+    # traefik-crowdsec's .env.example explains every setting.
+    env: |
+      # The wildcard certificate for holderhub.net and *.holderhub.net through
+      # Cloudflare DNS-01.
+      COMPOSE_FILE=compose.yaml:overlays/acme-dns-cloudflare.yaml
+      ACME_DNS_DOMAIN=holderhub.net
+    files:
+      - path: secrets/cf_dns_api_token
+        link: /srv/secrets/ingress/cf_dns_api_token
+    host_dirs:
+      - path: /srv/secrets
+        mode: "0700"
+      - path: /srv/secrets/ingress
+        mode: "0700"
+    secrets:
+      # Cloudflare token for this VM only: Zone / Zone / Read and
+      # Zone / DNS / Edit on holderhub.net.
+      - path: /srv/secrets/ingress/cf_dns_api_token
+        owner: 65532
+        group: 65532
+        content: "{{ vault_cloudflare_dns_token }}"
+
+  - name: authentik
+    repo: https://github.com/PatrickH298/authentik-server
+    ref: main
+    # The first start applies every migration.
+    wait_timeout: 900
+    secrets:
+      # authentik-server's README, "Secrets". POSTGRES_PASSWORD must keep
+      # matching the database, and AUTHENTIK_SECRET_KEY signs sessions.
+      - path: /srv/secrets/authentik.env
+        mode: "0600"
+        content: "{{ vault_authentik_env }}"

@@ -1,0 +1,10 @@
+# Pulls the images of the staged stacks while the current ones keep running,
+# so the downtime covers no downloads. A failed pull stops the run before
+# anything is stopped. stacks_to_deploy narrows it (playbooks/sync.yml).
+
+- name: Pull each stack's images
+  ansible.builtin.command:
+    argv: [docker, compose, --project-name, "{{ item }}", pull, --quiet, --ignore-buildable]
+    chdir: "{{ stacks_root }}/.next/{{ item }}"
+  loop: "{{ stacks_to_deploy | default(stacks_names) }}"
+  changed_when: false

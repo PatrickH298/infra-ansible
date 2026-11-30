@@ -1,0 +1,30 @@
+# Defaults every playbook needs, the same at every site. The inventory
+# (inventory/group_vars, host_vars) sets what is particular to these hosts.
+
+ansible_user: ansible
+ansible_python_interpreter: /usr/bin/python3
+
+# --- The control node (Pi) -------------------------------------------------------
+# Where Pi keeps its checkouts. infra-run sets INFRA_CACHE_DIR and
+# INFRA_PRIVATE_DIR; the defaults are Pi's layout (README.md, "Pi").
+control_user: ansible
+control_home: /home/ansible
+infra_repo_dir: "{{ playbook_dir | dirname }}"
+infra_cache_dir: "{{ lookup('ansible.builtin.env', 'INFRA_CACHE_DIR') | default(control_home ~ '/.cache/infra', true) }}"
+infra_private_dir: "{{ lookup('ansible.builtin.env', 'INFRA_PRIVATE_DIR') | default(infra_repo_dir | dirname ~ '/infra-private', true) }}"
+
+# Pi's checkout of ssh-pubkeys (playbooks/fetch.yml fetches it).
+ssh_pubkeys_dir: "{{ infra_cache_dir }}/repos/ssh-pubkeys"
+
+# --- Logins ---------------------------------------------------------------------
+# The two login users on every host. Both log in with SSH keys only, have no
+# password, and have passwordless sudo.
+users_logins:
+  # Break-glass manual maintenance: the workstations' keys.
+  - name: admin
+    uid: 1500
+    key_dir: current-workstations
+  # Every Ansible run: Pi's key only.
+  - name: ansible
+    uid: 1501
+    key_dir: automation

@@ -1,0 +1,23 @@
+# TEST_PANDA_FAIL=1 makes the web stack unhealthy, to test a failed host.
+stacks:
+  - name: web
+    repo: "file://{{ lookup('ansible.builtin.env', 'TEST_WORK') }}/repos/stack-web"
+    ref: main
+    wait_timeout: 60
+    env: |
+      FAIL={{ lookup('ansible.builtin.env', 'TEST_PANDA_FAIL') | default('0', true) }}
+    files:
+      - path: secrets/token
+        link: /srv/secrets/web/token
+    host_dirs:
+      - path: /srv/secrets
+        mode: "0700"
+      - path: /srv/secrets/web
+        mode: "0700"
+    secrets:
+      - path: /srv/secrets/web/token
+        content: "{{ vault_web_token }}\n"
+borg_paths:
+  - /var/lib/docker/volumes
+  - /home
+maintenance_reboot: true

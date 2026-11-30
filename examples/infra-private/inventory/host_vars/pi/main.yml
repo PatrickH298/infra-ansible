@@ -1,0 +1,2 @@
+# pi's Borg repository: its own Storage Box sub-account.
+borg_repo: ssh://u123456-sub5@u123456.your-storagebox.de:23/./borg

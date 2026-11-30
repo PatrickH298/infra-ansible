@@ -1,0 +1,8 @@
+# Checks this host's stack list, without touching the host. Every run starts
+# with it, and CI runs it for every host (playbooks/check.yml).
+
+- name: Check the stack list
+  ansible.builtin.assert:
+    that: stacks_all | stack_errors | length == 0
+    fail_msg: "{{ stacks_all | stack_errors | join('; ') }}"
+    quiet: true

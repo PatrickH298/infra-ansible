@@ -1,0 +1,11 @@
+# As inventory/group_vars/cloud.yml, without what a container cannot do (a
+# data disk).
+base_manage_hostname: true
+base_cloud_init: true
+base_swap_size_mb: 64
+data_disk_enabled: false
+users_lock_root: true
+sshd_disable_lightsail_ca: true
+maintenance_reboot: true
+borg_paths:
+  - /srv

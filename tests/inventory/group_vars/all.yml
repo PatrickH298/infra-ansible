@@ -1,0 +1,25 @@
+# The end-to-end test's settings (tests/run.sh sets TEST_WORK).
+maintenance_order:
+  - host: authentik
+  - host: panda
+  - host: pi
+    depends_on: [panda]
+
+base_timezone: America/New_York
+ssh_pubkeys_repo: "file://{{ lookup('ansible.builtin.env', 'TEST_WORK') }}/repos/ssh-pubkeys"
+ssh_pubkeys_ref: main
+heartbeat_url: "http://172.29.250.1:8099/ping/{{ inventory_hostname }}"
+
+# The test's Storage Box: one user per host.
+borg_repo: "ssh://borg-{{ inventory_hostname }}@172.29.250.20/./repo"
+borg_known_hosts: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'TEST_WORK') ~ '/keys/storagebox_known_hosts').splitlines() }}"
+borg_passphrase: "test passphrase for {{ inventory_hostname }}"
+borg_ssh_key: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'TEST_WORK') ~ '/keys/borg-' ~ inventory_hostname) }}"
+
+stacks_health_retries: 15
+stacks_health_delay: 2
+
+# The test's local registry (tests/run.sh), over plain HTTP.
+docker_daemon_extra:
+  insecure-registries:
+    - 172.29.250.21:5000

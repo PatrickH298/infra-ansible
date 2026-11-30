@@ -1,0 +1,12 @@
+# Managed by Ansible (roles/control).
+[Unit]
+Description=Daily maintenance run of every host (infra-run daily)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User={{ control_user }}
+ExecStart=/usr/local/bin/infra-run daily
+# Every host, one after another, Nexus's Borg run included.
+TimeoutStartSec=12h

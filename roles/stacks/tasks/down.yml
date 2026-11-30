@@ -1,0 +1,41 @@
+# Stops every stack cleanly, last first, and (unless stacks_remove_unlisted is
+# false, as for stacks down) takes down stacks no longer listed: their named
+# volumes and data stay. Sets stacks_stopped, so a failure after this point
+# starts them again (playbooks/daily.yml).
+
+- name: Find the stacks deployed here
+  ansible.builtin.find:
+    paths: "{{ stacks_root }}"
+    file_type: directory
+    recurse: false
+  register: stacks_deployed
+
+- name: Note what is deployed, and what is no longer listed
+  ansible.builtin.set_fact:
+    stacks_deployed_names: "{{ stacks_deployed.files | map(attribute='path') | map('basename') | list }}"
+    stacks_removed: >-
+      {{ stacks_deployed.files | map(attribute='path') | map('basename') | reject('in', stacks_names) | list
+         if stacks_remove_unlisted | default(true) else [] }}
+
+- name: Note that the stacks are stopping
+  ansible.builtin.set_fact:
+    stacks_stopped: true
+
+- name: Stop each stack
+  ansible.builtin.command:
+    argv: [docker, compose, --project-name, "{{ item }}", down, --remove-orphans, --timeout, "{{ stacks_stop_timeout }}"]
+    # The running version's files; a stack never deployed has only the staged ones.
+    chdir: "{{ stacks_root }}/{{ item if item in stacks_deployed_names else '.next/' ~ item }}"
+  # Stacks never deployed are stopped too when they were just staged (a
+  # half-finished first deployment); stacks down only stops deployed ones.
+  loop: >-
+    {{ stacks_removed + (stacks_names | reverse
+       | select('in', stacks_deployed_names + (stacks_names if stacks_staged | default(false) else [])) | list) }}
+  register: stacks_down
+  changed_when: "'Removed' in stacks_down.stderr or 'Stopped' in stacks_down.stderr"
+
+- name: Remove the files of stacks no longer listed
+  ansible.builtin.file:
+    path: "{{ stacks_root }}/{{ item }}"
+    state: absent
+  loop: "{{ stacks_removed }}"

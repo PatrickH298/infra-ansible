@@ -1,0 +1,32 @@
+# Two stacks, started in order: proxy needs a file from web's repository
+# and one from infra-ansible; web needs a secret.
+stacks:
+  - name: proxy
+    repo: "file://{{ lookup('ansible.builtin.env', 'TEST_WORK') }}/repos/stack-proxy"
+    ref: main
+    wait_timeout: 120
+    env: |
+      COMPOSE_FILE=compose.yaml:compose.extra.yaml
+    files:
+      - path: compose.extra.yaml
+        stack: web
+        src: compose.extra.yaml
+      - path: config/placed.txt
+        src: tests/fixtures/placed.txt
+  - name: web
+    repo: "file://{{ lookup('ansible.builtin.env', 'TEST_WORK') }}/repos/stack-web"
+    ref: main
+    wait_timeout: 120
+    env: |
+      MESSAGE={{ lookup('ansible.builtin.env', 'TEST_MESSAGE') | default('hello', true) }}
+    files:
+      - path: secrets/token
+        link: /srv/secrets/web/token
+    host_dirs:
+      - path: /srv/secrets
+        mode: "0700"
+      - path: /srv/secrets/web
+        mode: "0700"
+    secrets:
+      - path: /srv/secrets/web/token
+        content: "{{ vault_web_token }}\n"

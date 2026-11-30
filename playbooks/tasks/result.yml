@@ -1,0 +1,25 @@
+# Writes this host's result for infra-run, on Pi (infra_result_file, set by
+# infra-run). Never holds secrets: task names, step names and messages only.
+- name: Record the result for infra-run
+  ansible.builtin.copy:
+    dest: "{{ infra_result_file }}"
+    mode: "0600"
+    content: >-
+      {{ {
+        'host': inventory_hostname,
+        'status': infra_status | default('failed'),
+        'step': infra_step | default(''),
+        'task': infra_failed_task | default(''),
+        'message': infra_failed_message | default(''),
+        'backup_failed': infra_backup_failed | default(false),
+        'backup_message': infra_backup_message | default(''),
+        'backup_method': backup_method | default('borg'),
+        'needs_reboot': upgrade_needs_reboot | default(false),
+        'rebooted': upgrade_rebooted | default(false),
+        'reboot_last': maintenance_reboot_last | default(false),
+        'deployed': (stacks_to_deploy | default(infra_stack_names)) if infra_status | default('') == 'ok' else [],
+      } | to_nice_json }}
+  delegate_to: localhost
+  become: false
+  when: infra_result_file is defined
+  check_mode: false

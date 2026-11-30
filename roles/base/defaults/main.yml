@@ -1,0 +1,20 @@
+# Time zone of every host (group_vars/all.yml sets it).
+base_timezone: Etc/UTC
+# Set the hostname to the inventory name (the cloud VMs). Hosts at home keep
+# theirs.
+base_manage_hostname: false
+# Tell cloud-init to keep the hostname and /etc/hosts (Lightsail).
+base_cloud_init: false
+# Size of /swapfile in MiB; 0 for no swap file.
+base_swap_size_mb: 0
+base_packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - jq
+  - python3
+  - rsync
+  - sudo
+  - tmux
+# More packages for one host or group.
+base_packages_extra: []

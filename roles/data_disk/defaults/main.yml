@@ -1,0 +1,7 @@
+# The cloud VMs' data disk at /srv: everything that must survive a rebuild.
+# Docker's named volumes live on it too, bind-mounted at
+# /var/lib/docker/volumes.
+data_disk_enabled: false
+data_disk_label: srv-data
+# How long the setup run waits for Terraform to attach the disk.
+data_disk_wait_seconds: 600

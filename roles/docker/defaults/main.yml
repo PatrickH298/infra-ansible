@@ -1,0 +1,31 @@
+# Docker Engine and the Compose plugin from Docker's apt repository.
+docker_enabled: true
+# Docker's release signing key (https://download.docker.com/linux/debian/gpg).
+docker_key_fingerprint: 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+# Debian's own packages that conflict with Docker's.
+docker_conflicting_packages:
+  - docker.io
+  - docker-compose
+  - docker-doc
+  - docker-buildx
+  - podman-docker
+  - containerd
+  - runc
+# /etc/docker/daemon.json: live-restore keeps containers running while the
+# daemon restarts (an upgrade); logs rotate for containers that do not set
+# their own logging. docker_daemon_extra adds to it per host.
+docker_daemon_config:
+  live-restore: true
+  log-driver: local
+  log-opts:
+    max-size: 10m
+    max-file: "5"
+docker_daemon_extra: {}
+# Mounts Docker must never start without (the cloud VMs' data disk).
+docker_requires_mounts: []

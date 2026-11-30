@@ -1,0 +1,14 @@
+# nexus's Borg repository: its own Storage Box sub-account.
+borg_repo: ssh://u123456-sub4@u123456.your-storagebox.de:23/./borg
+
+# Nexus's private stacks, as stacks in infra-ansible (roles/stacks/README.md
+# there explains every key). Repositories on Forgejo: Pi fetches them with
+# the token in its ~/.git-credentials.
+private_stacks: []
+#  - name: vaultwarden
+#    repo: https://forgejo.example.home/infra/vaultwarden
+#    ref: main
+#    secrets:
+#      - path: /srv/secrets/vaultwarden.env
+#        mode: "0600"
+#        content: "{{ vault_vaultwarden_env }}"

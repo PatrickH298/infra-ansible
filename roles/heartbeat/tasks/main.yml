@@ -1,0 +1,38 @@
+# A ping to this host's healthchecks.io check every 5 minutes, so a host that
+# is down, or cannot reach the internet, raises an alert there.
+
+- name: Create /etc/heartbeat
+  ansible.builtin.file:
+    path: /etc/heartbeat
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Store the ping URL (readable by root only)
+  ansible.builtin.copy:
+    dest: /etc/heartbeat/curl.conf
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      url = "{{ heartbeat_url }}"
+  no_log: true
+  diff: false
+
+- name: Install the heartbeat service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - heartbeat.service
+    - heartbeat.timer
+  notify: Restart the heartbeat timer
+
+- name: Start the heartbeat timer
+  ansible.builtin.systemd_service:
+    name: heartbeat.timer
+    enabled: true
+    state: started
+    daemon_reload: true

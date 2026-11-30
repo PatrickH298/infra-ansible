@@ -1,0 +1,15 @@
+# Before a manual sync deploys anything: a snapshot of the maintenance
+# datasets, apps running, and removal of sync snapshots older than
+# zfs_sync_keep_hours.
+
+- name: Take the sync snapshot
+  ansible.builtin.command:
+    argv: "{{ ['zfs-maint', 'snapshot', 'sync-' ~ now(fmt='%Y-%m-%d-%H%M')] + zfs_maintenance_datasets }}"
+  register: zfs_sync_snapshot
+  changed_when: zfs_sync_snapshot.stdout == 'created'
+
+- name: Delete sync snapshots older than zfs_sync_keep_hours
+  ansible.builtin.command:
+    argv: "{{ ['zfs-maint', 'prune-age', 'sync-', zfs_sync_keep_hours | string] + zfs_maintenance_datasets }}"
+  register: zfs_sync_pruned
+  changed_when: zfs_sync_pruned.stdout | length > 0

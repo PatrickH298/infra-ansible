@@ -1,0 +1,62 @@
+#!/bin/bash
+# Prints the device of the data disk (label <label>), formatting it first
+# only if it is the one blank disk attached. Waits up to <wait> seconds for
+# Terraform to attach it.
+#
+# A disk is formatted only if it carries no signature at all (no partition
+# table, no filesystem); one with an unexpected signature is left alone. On
+# stderr, "formatted <device>" says it formatted one.
+set -Eeuo pipefail
+label=${1:?usage: find-data-disk <label> [<wait seconds>]}
+wait=${2:-600}
+
+# Only what Lightsail block storage can look like: an NVMe (Nitro) or Xen/SCSI
+# disk of at least Lightsail's smallest size. Never zram, loop or the like.
+readonly name_re='^/dev/(nvme[0-9]+n[0-9]+|xvd[a-z]+|sd[a-z]+)$'
+readonly min_bytes=$((8 * 1024 * 1024 * 1024))
+
+root_disk() {
+  lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2>/dev/null | head -n1 || true
+}
+
+blank_candidates() {
+  local root name type size
+  root=$(root_disk)
+  while read -r name type size; do
+    [[ $type == disk && $name =~ $name_re ]] || continue
+    ((size >= min_bytes)) || continue
+    [[ ${name##*/} == "$root" ]] && continue
+    # No partitions, nothing mounted, no signature of any kind.
+    [[ $(lsblk -nro NAME "$name" | wc -l) -eq 1 ]] || continue
+    [[ -z $(lsblk -nro MOUNTPOINTS "$name" | tr -d '[:space:]') ]] || continue
+    if blkid -p "$name" >/dev/null 2>&1; then
+      echo "disk $name has a signature but not the label $label: leaving it alone" >&2
+      continue
+    fi
+    echo "$name"
+  done < <(lsblk -dpbno NAME,TYPE,SIZE)
+}
+
+deadline=$((SECONDS + wait))
+while :; do
+  udevadm settle 2>/dev/null || true
+  dev=$(blkid -L "$label" 2>/dev/null || true)
+  if [[ -n $dev ]]; then
+    echo "$dev"
+    exit 0
+  fi
+  mapfile -t candidates < <(blank_candidates)
+  if ((${#candidates[@]} == 1)); then
+    mkfs.ext4 -q -m 1 -L "$label" "${candidates[0]}" >&2
+    udevadm settle 2>/dev/null || true
+    echo "formatted ${candidates[0]}" >&2
+    echo "${candidates[0]}"
+    exit 0
+  elif ((${#candidates[@]} > 1)); then
+    echo "several blank disks (${candidates[*]}): not guessing which is the data disk" >&2
+    exit 1
+  fi
+  ((SECONDS < deadline)) || { echo "no data disk labelled $label after ${wait}s" >&2; exit 1; }
+  echo "waiting for the data disk to be attached" >&2
+  sleep 10
+done

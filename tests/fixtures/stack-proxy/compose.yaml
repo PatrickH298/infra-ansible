@@ -1,0 +1,17 @@
+# Test stack: serves a file placed from infra-ansible, and needs a setting
+# from a compose file placed from the web stack's repository.
+services:
+  proxy:
+    image: 172.29.250.21:5000/busybox:1.37
+    # busybox as PID 1 ignores SIGTERM; an init stops it at once.
+    init: true
+    command: ["sh", "-c", "exec httpd -f -p 8081 -h /config"]
+    volumes:
+      - ./config:/config:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/placed.txt >/dev/null && [ \"$$EXTRA\" = from-the-web-stack ]"]
+      interval: 2s
+      timeout: 2s
+      retries: 3
+      start_period: 3s
+    restart: unless-stopped

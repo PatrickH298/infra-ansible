@@ -1,0 +1,5 @@
+# What Pi runs Ansible with. Edit this file, then regenerate requirements.txt:
+#   pip-compile --generate-hashes --strip-extras requirements.in
+# Renovate updates both; infra-run installs requirements.txt into Pi's venv
+# when it changes.
+ansible-core==2.21.6

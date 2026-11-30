@@ -1,0 +1,194 @@
+# The daily maintenance run of one host (infra-run runs it for each host in
+# turn, from 05:00 Eastern):
+#
+#   configure  re-apply every role, so a host that drifts is put back
+#   stage      the next version of each stack, next to the running one
+#   pull       its images, while the stacks still run
+#   stop       every stack, cleanly, last first
+#   backup     Borg with the apps stopped (Nexus: a ZFS snapshot instead)
+#   upgrade    every package, then a reboot if one is needed (never Nexus;
+#              Pi only at the very end of the run)
+#   start      every stack, first first, and wait until each is healthy
+#   health     every container healthy; on Panda, DNS answering
+#   (Nexus)    Borg from the snapshot, apps running
+#
+# A failed Borg backup skips the upgrade and reboot, starts the apps and
+# sends a Pushover; the host still counts as healthy. Any other failure after
+# the stop starts the stacks again, then fails the host: infra-run sends a
+# Pushover and skips the hosts that depend on it.
+#
+#   infra-run daily                 every host, in order (what the timer runs)
+#   ansible-playbook playbooks/daily.yml -e target=<host>   one host, by hand
+
+- name: Check the target
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check the target
+      ansible.builtin.import_tasks: tasks/target.yml
+
+- name: Daily maintenance
+  hosts: "{{ target | default('no-target-given') }}"
+  become: true
+  vars:
+    infra_stack_names: "{{ (stacks | default([]) + private_stacks | default([])) | map(attribute='name') | list }}"
+    infra_uses_stacks: "{{ docker_enabled | default(true) }}"
+  tasks:
+    - name: Maintain the host
+      block:
+        - name: "Step: configure"
+          ansible.builtin.set_fact:
+            infra_step: configure
+            infra_backup_failed: false
+
+        - name: Configure the host
+          ansible.builtin.include_tasks: tasks/configure.yml
+
+        - name: "Step: stage"
+          ansible.builtin.set_fact:
+            infra_step: stage
+
+        - name: Stage the stacks
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: "{{ item }}"
+          loop: [validate, prepare]
+          when: infra_uses_stacks
+
+        - name: "Step: pull"
+          ansible.builtin.set_fact:
+            infra_step: pull
+
+        - name: Pull the images
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: pull
+          when: infra_uses_stacks
+
+        - name: "Step: stop"
+          ansible.builtin.set_fact:
+            infra_step: stop
+
+        - name: Stop the stacks
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: down
+          when: infra_uses_stacks
+
+        - name: Back up with the apps stopped
+          when: backup_method | default('borg') == 'borg'
+          block:
+            - name: "Step: backup"
+              ansible.builtin.set_fact:
+                infra_step: backup
+
+            - name: Back up
+              ansible.builtin.include_role:
+                name: borg
+                tasks_from: backup
+          rescue:
+            - name: Note the failed backup (the upgrade is skipped)
+              ansible.builtin.set_fact:
+                infra_backup_failed: true
+                infra_backup_message: >-
+                  {{ (ansible_failed_result.msg | default(ansible_failed_result.stderr | default('')) | string)
+                     | regex_replace('\s+', ' ') | truncate(300) }}
+
+        - name: "Step: snapshot"
+          ansible.builtin.set_fact:
+            infra_step: snapshot
+          when: backup_method | default('borg') == 'zfs'
+
+        - name: Take the maintenance snapshot
+          ansible.builtin.include_role:
+            name: zfs
+            tasks_from: maintenance
+          when: backup_method | default('borg') == 'zfs'
+
+        - name: Upgrade, unless the backup failed
+          when: not infra_backup_failed
+          block:
+            - name: "Step: upgrade"
+              ansible.builtin.set_fact:
+                infra_step: upgrade
+
+            - name: Upgrade every package
+              ansible.builtin.include_role:
+                name: upgrade
+
+            - name: "Step: reboot"
+              ansible.builtin.set_fact:
+                infra_step: reboot
+
+            - name: Reboot if an update needs it
+              ansible.builtin.include_role:
+                name: upgrade
+                tasks_from: reboot
+
+        - name: "Step: start"
+          ansible.builtin.set_fact:
+            infra_step: start
+
+        - name: Start the stacks
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: up
+          when: infra_uses_stacks
+
+        - name: "Step: health"
+          ansible.builtin.set_fact:
+            infra_step: health
+
+        - name: Health check
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: health
+          when: infra_uses_stacks
+
+        - name: Back up from the snapshot, apps running
+          # In check mode there is no snapshot to mount.
+          when: backup_method | default('borg') == 'zfs' and not ansible_check_mode
+          block:
+            - name: "Step: backup"
+              ansible.builtin.set_fact:
+                infra_step: backup
+
+            - name: Back up the snapshot
+              ansible.builtin.include_role:
+                name: zfs
+                tasks_from: backup
+          rescue:
+            - name: Note the failed backup
+              ansible.builtin.set_fact:
+                infra_backup_failed: true
+                infra_backup_message: >-
+                  {{ (ansible_failed_result.msg | default(ansible_failed_result.stderr | default('')) | string)
+                     | regex_replace('\s+', ' ') | truncate(300) }}
+
+        - name: Done
+          ansible.builtin.set_fact:
+            infra_status: ok
+
+      rescue:
+        - name: Note the failure
+          ansible.builtin.include_tasks: tasks/failed.yml
+
+        - name: Start the stacks again, as they were
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: up
+            apply:
+              ignore_errors: true
+          vars:
+            stacks_promote: false
+          when:
+            - infra_uses_stacks
+            - stacks_stopped | default(false)
+
+        - name: Fail the host
+          ansible.builtin.fail:
+            msg: "Step {{ infra_step }} failed: {{ infra_failed_task }}: {{ infra_failed_message }}"
+
+      always:
+        - name: Record the result
+          ansible.builtin.include_tasks: tasks/result.yml

@@ -1,0 +1,101 @@
+#!/bin/bash
+# Ansible's ZFS snapshot helper on Nexus (roles/zfs). Every command takes the
+# top datasets last and works on each one recursively.
+#
+#   zfs-maint snapshot <name> <dataset>...
+#       One atomic zfs snapshot -r of every dataset as <dataset>@<name>.
+#       Prints "created", or "exists" when the first dataset already has it.
+#   zfs-maint prune-count <prefix> <keep> <dataset>...
+#       Keeps the newest <keep> snapshots named <prefix>* of each dataset,
+#       destroying older ones recursively. Prints each one destroyed.
+#   zfs-maint prune-age <prefix> <hours> <dataset>...
+#       Destroys snapshots named <prefix>* older than <hours>, recursively.
+#   zfs-maint mount <name> <root> <dataset>...
+#       Mounts <dataset>@<name> of each dataset and every filesystem inside
+#       it read-only at <root>/<dataset>/@ and prints each mount path.
+#   zfs-maint unmount <root>
+#       Unmounts everything below <root>.
+set -Eeuo pipefail
+export LC_ALL=C
+
+die() { echo "zfs-maint: $*" >&2; exit 1; }
+snapshot_exists() { zfs list -H -o name -t snapshot "$1" >/dev/null 2>&1; }
+
+# Snapshot names (after the @) of one dataset itself, oldest first.
+own_snapshots() { # <dataset> <prefix>
+  zfs list -H -p -o name,creation -t snapshot -d 1 -s creation "$1" \
+    | awk -v ds="$1" -v p="$2" -F'\t' 'index($1, ds "@" p) == 1 { print substr($1, length(ds) + 2) "\t" $2 }'
+}
+
+cmd=${1:-}
+shift || true
+case $cmd in
+  snapshot)
+    name=${1:?name}; shift
+    (($#)) || die "no datasets"
+    if snapshot_exists "$1@$name"; then
+      echo exists
+      exit 0
+    fi
+    args=()
+    for ds in "$@"; do args+=("$ds@$name"); done
+    zfs snapshot -r "${args[@]}"
+    echo created
+    ;;
+  prune-count)
+    prefix=${1:?prefix} keep=${2:?keep}; shift 2
+    if ! [[ $keep =~ ^[0-9]+$ ]] || ((keep == 0)); then die "keep must be a positive number"; fi
+    for ds in "$@"; do
+      mapfile -t names < <(own_snapshots "$ds" "$prefix" | cut -f1)
+      excess=$((${#names[@]} - keep))
+      for ((i = 0; i < excess; i++)); do
+        zfs destroy -r "$ds@${names[i]}"
+        echo "$ds@${names[i]}"
+      done
+    done
+    ;;
+  prune-age)
+    prefix=${1:?prefix} hours=${2:?hours}; shift 2
+    [[ $hours =~ ^[0-9]+$ ]] || die "hours must be a number"
+    cutoff=$(($(date +%s) - hours * 3600))
+    for ds in "$@"; do
+      while IFS=$'\t' read -r snap created; do
+        [[ -n $snap ]] || continue
+        if ((created < cutoff)); then
+          zfs destroy -r "$ds@$snap"
+          echo "$ds@$snap"
+        fi
+      done < <(own_snapshots "$ds" "$prefix")
+    done
+    ;;
+  mount)
+    name=${1:?name} root=${2:?root}; shift 2
+    for top in "$@"; do
+      while read -r ds; do
+        # A filesystem created after the snapshot has nothing to back up yet.
+        if ! snapshot_exists "$ds@$name"; then
+          echo "zfs-maint: $ds@$name does not exist: skipped" >&2
+          continue
+        fi
+        dir=$root/$ds/@
+        mkdir -p "$dir"
+        if ! findmnt -n "$dir" >/dev/null; then
+          mount -t zfs -o ro "$ds@$name" "$dir"
+        fi
+        echo "$dir"
+      done < <(zfs list -H -o name -t filesystem -r "$top")
+    done
+    ;;
+  unmount)
+    root=${1:?root}
+    [[ -d $root ]] || exit 0
+    # Deepest first.
+    findmnt -rn -o TARGET | awk -v r="$root/" 'index($0, r) == 1' | sort -r | while read -r target; do
+      umount "$target"
+    done
+    ;;
+  *)
+    sed -n '2,/^set -E/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2
+    exit 2
+    ;;
+esac

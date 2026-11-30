@@ -1,0 +1,60 @@
+# infra-private (example layout)
+
+infra-private lives on Forgejo on Nexus and is private. It holds what
+infra-ansible, which is public, must not: the Ansible Vault and Nexus's
+private stacks. This directory shows its layout with placeholder values and
+no secrets. Copy it to start the repository.
+
+```text
+inventory/
+  hosts.yml                       all: {} (the hosts come from infra-ansible)
+  group_vars/all/
+    main.yml                      not secret: Storage Box host keys
+    vault.yml                     ansible-vault encrypted: shared secrets
+  host_vars/<host>/
+    main.yml                      not secret: borg_repo; Nexus: private_stacks
+    vault.yml                     ansible-vault encrypted: this host's secrets
+files/                            files for private stacks (private_src)
+```
+
+Pi runs every playbook with both inventories (`-i infra-ansible/inventory -i
+infra-private/inventory`), so variables here apply to the same hosts.
+Ansible does not merge a variable defined in both repositories. That is why
+the public stack list is `stacks` and the private one is `private_stacks`.
+
+## The vault
+
+Create the vault key on Pi once, and keep its offline copy (README.md in
+infra-ansible, "Secrets"):
+
+```bash
+install -d -m 0700 ~/.config/infra && (umask 077; openssl rand -base64 48 > ~/.config/infra/vault-key)
+```
+
+Edit an encrypted file (infra-run passes the key to every run):
+
+```bash
+ANSIBLE_VAULT_PASSWORD_FILE=~/.config/infra/vault-key ~/.cache/infra/venv/bin/ansible-vault edit inventory/host_vars/authentik/vault.yml
+```
+
+Create one from the examples here:
+
+```bash
+ANSIBLE_VAULT_PASSWORD_FILE=~/.config/infra/vault-key ~/.cache/infra/venv/bin/ansible-vault encrypt inventory/group_vars/all/vault.yml
+```
+
+Every variable the vault must define, and where it is used:
+
+| Variable | Where | Used by |
+| --- | --- | --- |
+| `vault_pushover_token`, `vault_pushover_user`, `vault_pushover_e2ee_key` | `group_vars/all/vault.yml` | Pi's notifications (roles/control) |
+| `vault_healthchecks_run_started_url`, `vault_healthchecks_run_finished_url` | `group_vars/all/vault.yml` | The daily run's two healthchecks.io checks |
+| `vault_heartbeat_url` | each host's `vault.yml` | That host's 5-minute healthchecks.io check (roles/heartbeat) |
+| `vault_borg_passphrase`, `vault_borg_ssh_key` | each host's `vault.yml` | Its Borg repository and Storage Box sub-account (roles/borg) |
+| `vault_cloudflare_dns_token` | `authentik`, `bytebandit` | The ingress's certificates |
+| `vault_authentik_env` | `authentik` | `/srv/secrets/authentik.env`, whole |
+| `vault_ipvalet_postgres_password`, `vault_ipvalet_sso_web_api_key`, `vault_ipvalet_sso_web_oidc_client_secret`, `vault_ipvalet_outpost_token` | `bytebandit` | ip-valet's secrets; the database URL is built from the password |
+
+Copy existing secrets **exactly** from the VMs' data disks. `POSTGRES_PASSWORD`
+and the ip-valet database password must keep matching the databases, and
+authentik's secret key keeps sessions valid.

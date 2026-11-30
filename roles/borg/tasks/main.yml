@@ -1,0 +1,67 @@
+# The Borg client: Debian's borgbackup package, the repository's settings in
+# /etc/borg (root only), and borg-run, which runs borg with them:
+#   sudo borg-run list
+#   sudo borg-run extract ::<archive> <path>
+
+- name: Install Borg
+  ansible.builtin.apt:
+    name: [borgbackup, openssh-client]
+    state: present
+
+- name: Create /etc/borg
+  ansible.builtin.file:
+    path: /etc/borg
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install the Storage Box SSH key
+  ansible.builtin.copy:
+    dest: /etc/borg/ssh_key
+    content: "{{ borg_ssh_key | trim }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+
+- name: Install the Storage Box host keys
+  ansible.builtin.copy:
+    dest: /etc/borg/known_hosts
+    content: "{{ borg_known_hosts | join('\n') }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Write the repository settings
+  ansible.builtin.copy:
+    dest: /etc/borg/env
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      BORG_REPO={{ borg_repo | quote }}
+      BORG_PASSPHRASE={{ borg_passphrase | quote }}
+      BORG_RSH='ssh -i /etc/borg/ssh_key -o UserKnownHostsFile=/etc/borg/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes -o ServerAliveInterval=30'
+      BORG_RELOCATED_REPO_ACCESS_IS_OK=no
+      BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=no
+      BORG_HOSTNAME_IS_UNIQUE=yes
+  no_log: true
+  diff: false
+
+- name: Install borg-run
+  ansible.builtin.copy:
+    dest: /usr/local/sbin/borg-run
+    owner: root
+    group: root
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # Managed by Ansible (roles/borg): borg with this host's repository
+      # settings from /etc/borg/env, for example: sudo borg-run list
+      set -eu
+      set -a
+      . /etc/borg/env
+      set +a
+      exec borg "$@"

@@ -1,0 +1,126 @@
+# admin and ansible: keys only, no password, passwordless sudo. Their keys
+# come from Pi's checkout of ssh-pubkeys and go into root-owned files in
+# /etc/ssh/authorized_keys/ (roles/sshd points sshd there).
+
+- name: Read the user and group databases
+  ansible.builtin.getent:
+    database: "{{ item }}"
+  loop: [passwd, group]
+
+# Read on Pi. A commit that leaves a user with no key, or with a line sshd
+# would not accept, fails here and changes nothing: the keys already
+# installed stay.
+- name: Read and check each user's keys from ssh-pubkeys
+  ansible.builtin.command:
+    argv:
+      - "{{ role_path }}/files/collect-keys"
+      - "{{ ssh_pubkeys_dir }}/{{ item.key_dir }}"
+  delegate_to: localhost
+  become: false
+  register: users_collected
+  changed_when: false
+  check_mode: false
+  loop: "{{ users_logins }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Keep each user's keys
+  ansible.builtin.set_fact:
+    users_keys: "{{ dict(users_collected.results | map(attribute='item.name') | zip(users_collected.results | map(attribute='stdout_lines'))) }}"
+
+- name: Create the users' groups
+  ansible.builtin.group:
+    name: "{{ item.name }}"
+    gid: "{{ item.uid }}"
+  loop: "{{ users_logins }}"
+  loop_control:
+    label: "{{ item.name }}"
+  # An existing group keeps its gid.
+  when: item.name not in ansible_facts.getent_group | default({})
+
+- name: Create the users
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    uid: "{{ item.uid }}"
+    group: "{{ item.name }}"
+    shell: /bin/bash
+    create_home: true
+    # "*" matches no password and, unlike a locked one, cannot stop key logins.
+    password: "*"
+  loop: "{{ users_logins }}"
+  loop_control:
+    label: "{{ item.name }}"
+  # An existing user keeps its uid.
+  when: item.name not in ansible_facts.getent_passwd | default({})
+
+- name: No password, bash, sudo for both users
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    password: "*"
+    shell: /bin/bash
+    groups: "{{ ['sudo'] + (['docker'] if item.name == 'admin' and users_admin_docker | bool else []) }}"
+    append: true
+  loop: "{{ users_logins }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Passwordless sudo
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/10-{{ item.name }}"
+    mode: "0440"
+    content: |
+      # Ansible (roles/users): {{ item.name }} logs in with SSH keys only and has no password.
+      {{ item.name }} ALL=(ALL:ALL) NOPASSWD: ALL
+    validate: visudo -cqf %s
+  loop: "{{ users_logins }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Create the keys directory
+  ansible.builtin.file:
+    path: /etc/ssh/authorized_keys
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install each user's keys
+  ansible.builtin.copy:
+    dest: "/etc/ssh/authorized_keys/{{ item.name }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible from ssh-pubkeys/{{ item.key_dir }}/. Local changes are overwritten.
+      {{ users_keys[item.name] | join('\n') }}
+  loop: "{{ users_logins }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Disable every other login user
+  when: users_disable_others
+  block:
+    - name: Find the other login users
+      ansible.builtin.set_fact:
+        users_others: "{{ users_others | default([]) + [item.key] }}"
+      loop: "{{ ansible_facts.getent_passwd | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      when:
+        - item.value[1] | int >= 1000
+        - item.value[1] | int < 60000
+        - item.key not in users_logins | map(attribute='name')
+
+    - name: Lock, expire and remove the shell of every other login user
+      ansible.builtin.user:
+        name: "{{ item }}"
+        password_lock: true
+        expires: 1
+        shell: /usr/sbin/nologin
+      loop: "{{ users_others | default([]) }}"
+
+- name: Lock root's password
+  ansible.builtin.user:
+    name: root
+    password_lock: true
+  when: users_lock_root

@@ -1,0 +1,41 @@
+# The roles every run applies, so a host that drifts is put back. The setup
+# run applies them to a new VM; the daily run re-applies them.
+- name: Base system
+  ansible.builtin.include_role:
+    name: base
+
+- name: Data disk
+  ansible.builtin.include_role:
+    name: data_disk
+  when: data_disk_enabled | default(false)
+
+- name: Docker
+  ansible.builtin.include_role:
+    name: docker
+  when: docker_enabled | default(true)
+
+- name: Login users and their keys
+  ansible.builtin.include_role:
+    name: users
+
+- name: SSH server
+  ansible.builtin.include_role:
+    name: sshd
+
+- name: Heartbeat to healthchecks.io
+  ansible.builtin.include_role:
+    name: heartbeat
+
+- name: Borg client
+  ansible.builtin.include_role:
+    name: borg
+
+- name: ZFS snapshots
+  ansible.builtin.include_role:
+    name: zfs
+  when: backup_method | default('borg') == 'zfs'
+
+- name: The control node's tools
+  ansible.builtin.include_role:
+    name: control
+  when: inventory_hostname == control_host | default('pi')

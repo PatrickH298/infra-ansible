@@ -1,0 +1,170 @@
+"""Unit tests for bin/: Pushover's encryption, infra-run's ordering, the
+stack-list check. Run with: python3 -m unittest discover -s tests -p 'test_*.py'
+"""
+
+import base64
+import gzip
+import importlib.machinery
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "bin"))
+sys.path.insert(0, str(REPO / "roles/stacks/filter_plugins"))
+sys.path.insert(0, str(REPO / "roles/zfs/test_plugins"))
+
+import pushover_e2ee  # noqa: E402
+import stacks  # noqa: E402
+import zfs  # noqa: E402
+
+
+def load_infra_run():
+    loader = importlib.machinery.SourceFileLoader("infra_run", str(REPO / "bin/infra-run"))
+    spec = importlib.util.spec_from_loader("infra_run", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+KEY_HEX = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+
+
+class PushoverEncryption(unittest.TestCase):
+    def setUp(self):
+        self.key = pushover_e2ee.parse_key(KEY_HEX)
+
+    def test_round_trip(self):
+        for text in ("", "short", "Nexus needs a reboot ✓", "x" * 5000):
+            self.assertEqual(pushover_e2ee.decrypt_field(self.key, pushover_e2ee.encrypt_field(self.key, text)), text)
+
+    def test_layout_is_iv_ciphertext_hmac(self):
+        raw = base64.b64decode(pushover_e2ee.encrypt_field(self.key, "hello"))
+        # 16-byte IV, whole AES blocks, 32-byte HMAC.
+        self.assertEqual((len(raw) - 16 - 32) % 16, 0)
+        self.assertGreaterEqual(len(raw), 16 + 16 + 32)
+
+    def test_random_iv(self):
+        self.assertNotEqual(pushover_e2ee.encrypt_field(self.key, "same"), pushover_e2ee.encrypt_field(self.key, "same"))
+
+    def test_tampering_is_detected(self):
+        raw = bytearray(base64.b64decode(pushover_e2ee.encrypt_field(self.key, "hello")))
+        raw[20] ^= 1
+        with self.assertRaises(Exception):
+            pushover_e2ee.decrypt_field(self.key, base64.b64encode(bytes(raw)).decode())
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_openssl_reads_it(self):
+        # Pushover's own example uses openssl; decrypt what we send with it.
+        raw = base64.b64decode(pushover_e2ee.encrypt_field(self.key, "from python"))
+        iv, ciphertext = raw[:16], raw[16:-32]
+        out = subprocess.run(
+            ["openssl", "enc", "-d", "-aes-256-cbc", "-K", KEY_HEX, "-iv", iv.hex()],
+            input=ciphertext, capture_output=True, check=True,
+        ).stdout
+        self.assertEqual(gzip.decompress(out).decode(), "from python")
+
+    def test_request_encrypts_only_the_text_fields(self):
+        form = pushover_e2ee.build_request(
+            {"token": "t", "user": "u", "e2ee_key": KEY_HEX}, "message", title="title", priority=1
+        )
+        self.assertEqual(form["encrypted"], "1")
+        self.assertEqual((form["token"], form["user"], form["priority"]), ("t", "u", "1"))
+        self.assertEqual(pushover_e2ee.decrypt_field(self.key, form["title"]), "title")
+        self.assertNotIn("url", form)
+
+    def test_bad_key(self):
+        with self.assertRaises(ValueError):
+            pushover_e2ee.parse_key("abcd")
+
+
+class InfraRunOrder(unittest.TestCase):
+    def setUp(self):
+        self.infra_run = load_infra_run()
+
+    def test_dependents_are_transitive(self):
+        order = [("a", []), ("b", ["a"]), ("c", ["b"]), ("d", []), ("e", ["d"])]
+        self.assertEqual(self.infra_run.dependents(order, "a"), ["b", "c"])
+        self.assertEqual(self.infra_run.dependents(order, "d"), ["e"])
+        self.assertEqual(self.infra_run.dependents(order, "c"), [])
+
+    def test_real_inventory_order(self):
+        order = self.infra_run.maintenance_order()
+        names = [h for h, _ in order]
+        self.assertEqual(names, ["authentik", "bytebandit", "panda", "nexus", "pi"])
+        self.assertEqual(self.infra_run.dependents(order, "panda"), ["nexus", "pi"])
+        self.assertEqual(self.infra_run.dependents(order, "authentik"), ["bytebandit"])
+
+    def test_only_pi_reboots_itself(self):
+        self.assertEqual(self.infra_run.host_vars_in_hosts_file("pi").get("ansible_connection"), "local")
+        self.assertIsNone(self.infra_run.host_vars_in_hosts_file("nexus").get("ansible_connection"))
+
+
+class StackList(unittest.TestCase):
+    def good(self, **extra):
+        stack = {"name": "web", "repo": "https://github.com/example/web", "ref": "main"}
+        stack.update(extra)
+        return stack
+
+    def test_valid(self):
+        self.assertEqual(stacks.stack_errors([self.good(files=[{"path": "a/b", "src": "files/x"}])]), [])
+
+    def test_duplicates_and_names(self):
+        errors = stacks.stack_errors([self.good(), self.good(), self.good(name="Bad Name")])
+        self.assertTrue(any("more than once" in e for e in errors))
+        self.assertTrue(any("needs a name" in e for e in errors))
+
+    def test_files_need_one_source(self):
+        errors = stacks.stack_errors([self.good(files=[{"path": "x", "src": "a", "link": "/srv/b"}])])
+        self.assertTrue(errors)
+        errors = stacks.stack_errors([self.good(files=[{"path": "../x", "src": "a"}])])
+        self.assertTrue(errors)
+        errors = stacks.stack_errors([self.good(files=[{"path": "x", "stack": "nope", "src": "a"}])])
+        self.assertTrue(any("unknown stack" in e for e in errors))
+        errors = stacks.stack_errors([self.good(files=[{"path": ".env", "src": "a"}])])
+        self.assertTrue(errors)
+
+    def test_secret_values_never_appear_in_errors(self):
+        errors = stacks.stack_errors([self.good(secrets=[{"path": "relative", "content": "TOPSECRET"}])])
+        self.assertTrue(errors)
+        self.assertFalse(any("TOPSECRET" in e for e in errors))
+
+
+class ZfsNested(unittest.TestCase):
+    def test_nested(self):
+        self.assertTrue(zfs.zfs_nested(("pool/a", "pool/a/b")))
+        self.assertFalse(zfs.zfs_nested(("pool/a", "pool/ab")))
+        self.assertFalse(zfs.zfs_nested(("pool/a", "pool/a")))
+
+
+class CollectKeys(unittest.TestCase):
+    script = REPO / "roles/users/files/collect-keys"
+
+    def run_on(self, files):
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in files.items():
+                Path(d, name).write_text(text)
+            return subprocess.run([str(self.script), d], capture_output=True, text=True)
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "needs ssh-keygen")
+    def test_keys(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", os.path.join(d, "k")], check=True)
+            key = Path(d, "k.pub").read_text()
+        ok = self.run_on({"a.pub": "# comment\n" + key + "\n"})
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(ok.stdout.strip(), key.strip())
+        self.assertNotEqual(self.run_on({}).returncode, 0)
+        self.assertNotEqual(self.run_on({"a.pub": "# only a comment\n"}).returncode, 0)
+        bad = self.run_on({"a.pub": key, "b.pub": "ssh-ed25519 not-a-key\n"})
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertEqual(bad.stdout, "")
+
+
+if __name__ == "__main__":
+    unittest.main()

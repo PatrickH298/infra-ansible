@@ -1,0 +1,74 @@
+# The data disk at /srv, found by its label. A blank disk is formatted only
+# when it is the one blank disk attached; anything else stops the run.
+
+- name: Check whether /srv is mounted
+  ansible.builtin.command: findmnt -n /srv
+  register: data_disk_srv
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Find (or format, if blank) the data disk
+  ansible.builtin.script:
+    cmd: "find-data-disk {{ data_disk_label }} {{ data_disk_wait_seconds }}"
+  register: data_disk_found
+  when: data_disk_srv.rc != 0
+  changed_when: "'formatted ' in data_disk_found.stderr"
+
+- name: Mount /srv at boot
+  # nofail: a missing disk must not stop the VM from booting (sshd still
+  # starts); Docker requires the mounts, so nothing that writes to /srv runs.
+  ansible.posix.mount:
+    src: "LABEL={{ data_disk_label }}"
+    path: /srv
+    fstype: ext4
+    opts: defaults,noatime,nofail,x-systemd.device-timeout=10min
+    passno: "2"
+    state: mounted
+
+- name: Create Docker's volume directory on the data disk
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - path: /srv/docker
+      mode: "0711"
+    - path: /srv/docker/volumes
+      mode: "0701"
+    - path: /var/lib/docker
+      mode: "0710"
+    - path: /var/lib/docker/volumes
+      mode: "0701"
+
+- name: Check whether Docker's volumes are already on the data disk
+  ansible.builtin.command: findmnt -n /var/lib/docker/volumes
+  register: data_disk_volumes
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Refuse to move the volumes under a running Docker
+  when: data_disk_volumes.rc != 0
+  block:
+    - name: Check whether Docker is running
+      ansible.builtin.systemd_service:
+        name: docker.service
+      register: data_disk_docker
+
+    - name: Stop if it is
+      ansible.builtin.fail:
+        msg: >-
+          Docker is running without its volumes on the data disk. Stop it
+          (systemctl stop docker.service docker.socket) before running this again.
+      when: data_disk_docker.status.ActiveState | default('inactive') == 'active'
+
+- name: Bind-mount Docker's volumes from the data disk
+  ansible.posix.mount:
+    src: /srv/docker/volumes
+    path: /var/lib/docker/volumes
+    fstype: none
+    opts: bind,nofail,x-systemd.requires-mounts-for=/srv
+    state: mounted

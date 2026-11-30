@@ -1,0 +1,13 @@
+# In a rescue: note which step and task failed, for the result and the
+# Pushover message. A no_log task's message stays hidden.
+- name: Note the failure
+  ansible.builtin.set_fact:
+    infra_status: failed
+    infra_failed_task: "{{ ansible_failed_task.name | default('') }}"
+    # For a loop, which items failed (stack names, for example).
+    infra_failed_message: >-
+      {{ ((ansible_failed_result.msg | default(ansible_failed_result.stderr | default('')) | string)
+          ~ ((' (' ~ (ansible_failed_result.results | selectattr('failed', 'defined') | selectattr('failed')
+                      | map(attribute='item', default='(hidden)') | map('string') | join(', ')) ~ ')')
+             if ansible_failed_result.results is defined else ''))
+         | regex_replace('\s+', ' ') | truncate(300) }}

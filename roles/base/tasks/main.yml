@@ -1,0 +1,91 @@
+# The basics every host gets: packages, time zone and, where the inventory
+# asks for them, hostname and swap.
+
+- name: Check for cloud-init
+  ansible.builtin.stat:
+    path: /etc/cloud
+  register: base_cloud_dir
+  when: base_cloud_init
+
+- name: Keep cloud-init from resetting the hostname and /etc/hosts
+  when: base_cloud_init and base_cloud_dir.stat.exists
+  ansible.builtin.copy:
+    dest: /etc/cloud/cloud.cfg.d/99-host.cfg
+    mode: "0644"
+    content: |
+      # Ansible (roles/base): keep the hostname and /etc/hosts set by Ansible.
+      preserve_hostname: true
+      manage_etc_hosts: false
+
+- name: Set the hostname
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+  when: base_manage_hostname
+  # A container in CI may refuse it; the hostname is a convenience.
+  failed_when: false
+
+- name: Resolve the hostname locally (sudo looks it up)
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.1\.1\s'
+    line: "127.0.1.1 {{ inventory_hostname }}"
+    # /etc/hosts may be a bind mount, which cannot be replaced.
+    unsafe_writes: true
+  when: base_manage_hostname
+
+- name: Set the time zone
+  community.general.timezone:
+    name: "{{ base_timezone }}"
+
+- name: Install the base packages
+  ansible.builtin.apt:
+    name: "{{ base_packages + base_packages_extra }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Swap file
+  when: base_swap_size_mb | int > 0
+  block:
+    - name: Check for the swap file
+      ansible.builtin.stat:
+        path: /swapfile
+      register: base_swapfile
+
+    - name: Create the swap file
+      ansible.builtin.shell: |
+        set -e
+        fallocate -l {{ base_swap_size_mb }}M /swapfile
+        chmod 0600 /swapfile
+        mkswap -q /swapfile
+      args:
+        executable: /bin/bash
+      when: not base_swapfile.stat.exists
+      changed_when: true
+
+    - name: Mount the swap file at boot
+      ansible.posix.mount:
+        src: /swapfile
+        path: none
+        fstype: swap
+        opts: sw
+        state: present
+
+    - name: Check which swap is active
+      ansible.builtin.command: swapon --show=NAME --noheadings
+      register: base_swap_active
+      changed_when: false
+      check_mode: false
+
+    - name: Turn the swap file on
+      ansible.builtin.command: swapon /swapfile
+      when: "'/swapfile' not in base_swap_active.stdout_lines"
+      changed_when: true
+      # A container in CI may not allow swap; swap is useful, not essential.
+      failed_when: false
+
+    - name: Use swap only under memory pressure
+      ansible.posix.sysctl:
+        name: vm.swappiness
+        value: "10"
+        sysctl_file: /etc/sysctl.d/60-swappiness.conf

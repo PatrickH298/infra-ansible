@@ -1,0 +1,65 @@
+# One stack's tree on Pi (delegated by prepare.yml): its checkout without
+# .git, the files the inventory places into it, and its .env.
+
+- name: "Stage {{ stack_name }}"
+  vars:
+    stack: "{{ stacks_all | selectattr('name', 'eq', stack_name) | first }}"
+    checkout: "{{ stacks_repos_dir }}/{{ stack_name }}"
+    tree: "{{ stacks_stage_dir }}/{{ stack_name }}"
+  block:
+    - name: "Check that the repository was fetched for {{ stack_name }}"
+      ansible.builtin.stat:
+        path: "{{ checkout }}/.git"
+      register: stacks_checkout
+
+    - name: "Stop if it never was, for {{ stack_name }}"
+      ansible.builtin.fail:
+        msg: "{{ stack.repo }} has never been fetched for {{ stack_name }}: see playbooks/fetch.yml's output."
+      when: not stacks_checkout.stat.exists
+
+    - name: "Copy the checkout of {{ stack_name }}"
+      ansible.builtin.command:
+        argv: [rsync, --archive, --delete, --checksum, --exclude=/.git, "{{ checkout }}/", "{{ tree }}/"]
+      changed_when: false
+
+    - name: "Create directories for the files placed into {{ stack_name }}"
+      ansible.builtin.file:
+        path: "{{ tree }}/{{ item.path | dirname }}"
+        state: directory
+        mode: "0755"
+      loop: "{{ stack.files | default([]) | rejectattr('path', 'search', '^[^/]+$') | list }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: "Place files into {{ stack_name }}"
+      ansible.builtin.copy:
+        src: >-
+          {{ (infra_private_dir ~ '/' ~ item.private_src) if item.private_src is defined
+             else (stacks_repos_dir ~ '/' ~ item.stack ~ '/' ~ item.src) if item.stack is defined
+             else (infra_repo_dir ~ '/' ~ item.src) }}
+        dest: "{{ tree }}/{{ item.path }}"
+        mode: "0644"
+      loop: "{{ stack.files | default([]) | rejectattr('link', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: "Place links to host files into {{ stack_name }}"
+      ansible.builtin.file:
+        src: "{{ item.link }}"
+        dest: "{{ tree }}/{{ item.path }}"
+        state: link
+        # The target exists on the host, not on Pi.
+        force: true
+        follow: false
+      loop: "{{ stack.files | default([]) | selectattr('link', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: "Write the .env of {{ stack_name }}"
+      ansible.builtin.copy:
+        dest: "{{ tree }}/.env"
+        mode: "0600"
+        content: |
+          # Written by Ansible from infra-ansible's inventory; DOCKER_GID is this host's.
+          DOCKER_GID={{ ansible_facts.getent_group.docker[1] }}
+          {{ stack.env | default('') }}

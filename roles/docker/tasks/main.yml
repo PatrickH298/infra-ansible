@@ -1,0 +1,103 @@
+# Docker Engine from Docker's repository
+# (https://docs.docker.com/engine/install/debian/#install-using-the-repository).
+
+- name: Find Debian's conflicting packages
+  ansible.builtin.package_facts:
+
+- name: Remove Debian's conflicting packages
+  ansible.builtin.apt:
+    name: "{{ docker_conflicting_packages | select('in', ansible_facts.packages) | list }}"
+    state: absent
+  when: docker_conflicting_packages | select('in', ansible_facts.packages) | list | length > 0
+
+- name: Create the keyrings directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Check Docker's apt key
+  ansible.builtin.stat:
+    path: /etc/apt/keyrings/docker.asc
+  register: docker_key
+
+- name: Install Docker's apt key
+  when: not docker_key.stat.exists or docker_key.stat.size == 0
+  block:
+    - name: Download Docker's apt key
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/debian/gpg
+        dest: /etc/apt/keyrings/docker.asc.new
+        mode: "0644"
+        force: true
+
+    - name: Check its fingerprint
+      ansible.builtin.shell: |
+        set -o pipefail
+        gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc.new 2>/dev/null \
+          | grep -q '^fpr:::::::::{{ docker_key_fingerprint }}:'
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    - name: Put it in place
+      ansible.builtin.command: mv -f /etc/apt/keyrings/docker.asc.new /etc/apt/keyrings/docker.asc
+      changed_when: true
+
+- name: Add Docker's repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: [deb]
+    uris: https://download.docker.com/linux/debian
+    suites: ["{{ ansible_facts.distribution_release }}"]
+    components: [stable]
+    architectures: ["{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}"]
+    signed_by: /etc/apt/keyrings/docker.asc
+    install_python_debian: true
+
+- name: Create Docker's configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/docker
+    - /etc/systemd/system/docker.service.d
+
+- name: Configure the daemon
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+    content: "{{ docker_daemon_config | combine(docker_daemon_extra, recursive=true) | to_nice_json }}\n"
+  notify: Restart Docker
+
+- name: Never start Docker without its mounts
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/docker.service.d/10-mounts.conf
+    mode: "0644"
+    content: |
+      # Ansible (roles/docker): Docker must never start without these mounts.
+      [Unit]
+      RequiresMountsFor={{ docker_requires_mounts | join(' ') }}
+  when: docker_requires_mounts | length > 0
+  notify: Restart Docker
+
+- name: Install Docker
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: present
+    # Always: a run that added the repository may have failed before this.
+    update_cache: true
+
+- name: Start Docker at boot
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop:
+    - containerd.service
+    - docker.service
+
+- name: Apply a changed configuration now
+  ansible.builtin.meta: flush_handlers

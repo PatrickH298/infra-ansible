@@ -1,0 +1,89 @@
+# A manual sync of one host: refresh the SSH keys, snapshot first on Nexus
+# (apps running), then deploy the stacks whose files or secrets changed, or
+# that are not running, and take down stacks no longer listed. No upgrades,
+# backups or reboots.
+#
+#   infra-run sync <host>
+
+- name: Check the target
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check the target
+      ansible.builtin.import_tasks: tasks/target.yml
+
+- name: Sync
+  hosts: "{{ target | default('no-target-given') }}"
+  become: true
+  vars:
+    infra_stack_names: "{{ (stacks | default([]) + private_stacks | default([])) | map(attribute='name') | list }}"
+    infra_uses_stacks: "{{ docker_enabled | default(true) }}"
+  tasks:
+    - name: Sync the host
+      block:
+        - name: "Step: keys"
+          ansible.builtin.set_fact:
+            infra_step: keys
+
+        - name: Refresh the SSH keys
+          ansible.builtin.include_role:
+            name: users
+
+        - name: "Step: snapshot"
+          ansible.builtin.set_fact:
+            infra_step: snapshot
+          when: backup_method | default('borg') == 'zfs'
+
+        - name: Snapshot first, apps running
+          ansible.builtin.include_role:
+            name: zfs
+            tasks_from: sync
+          when: backup_method | default('borg') == 'zfs'
+
+        - name: "Step: stage"
+          ansible.builtin.set_fact:
+            infra_step: stage
+
+        - name: Stage the stacks and find what changed
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: "{{ item }}"
+          loop: [validate, prepare, changes]
+          when: infra_uses_stacks
+
+        - name: "Step: deploy"
+          ansible.builtin.set_fact:
+            infra_step: deploy
+
+        - name: Take down stacks no longer listed, pull and start what changed
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: "{{ item }}"
+          loop: [remove, pull, up]
+          when: infra_uses_stacks
+
+        - name: "Step: health"
+          ansible.builtin.set_fact:
+            infra_step: health
+
+        - name: Health check
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: health
+          when: infra_uses_stacks
+
+        - name: Done
+          ansible.builtin.set_fact:
+            infra_status: ok
+
+      rescue:
+        - name: Note the failure
+          ansible.builtin.include_tasks: tasks/failed.yml
+
+        - name: Fail the host
+          ansible.builtin.fail:
+            msg: "Step {{ infra_step }} failed: {{ infra_failed_task }}: {{ infra_failed_message }}"
+
+      always:
+        - name: Record the result
+          ansible.builtin.include_tasks: tasks/result.yml

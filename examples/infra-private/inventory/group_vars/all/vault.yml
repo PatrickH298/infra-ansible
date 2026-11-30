@@ -1,0 +1,7 @@
+# EXAMPLE ONLY: encrypt with ansible-vault before committing real values.
+vault_pushover_token: replace-me
+vault_pushover_user: replace-me
+# 64 hex characters: the key entered in the Pushover apps.
+vault_pushover_e2ee_key: replace-me
+vault_healthchecks_run_started_url: https://hc-ping.com/replace-me
+vault_healthchecks_run_finished_url: https://hc-ping.com/replace-me
