@@ -74,6 +74,7 @@ Related repositories:
 | `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
 | `bootstrap/first-login.sh` | First login on a host Ansible does not manage yet |
 | `tests/` | Unit tests, the end-to-end test (`run.sh`) and its inventory, the ZFS test (`zfs.sh`) |
+| `docs/firewall.md` | Every connection the network must allow for these hosts |
 
 ## Conventions
 
@@ -105,6 +106,10 @@ Related repositories:
 - **Docs:** short sentences, plain words, specifics over adjectives. Update
   README.md, and `roles/stacks/README.md` for stack keys, in the same change
   as the behaviour.
+- **Firewall rules:** a change that adds, moves or removes a network
+  connection updates `docs/firewall.md` in the same commit. Examples: a new
+  host or address, a new service Pi or a host reaches, a new port. The file
+  stays independent of any one firewall product.
 
 ## Pinned versions
 

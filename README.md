@@ -46,6 +46,7 @@ IP addresses are fine here.
 | `bootstrap/first-login.sh` | Creates the `admin` and `ansible` users on a host Ansible does not manage yet |
 | `files/` | Public files placed into stacks (ip-valet's client CA certificate) |
 | `examples/infra-private/` | infra-private's layout, without secrets |
+| `docs/firewall.md` | The connections the network must allow |
 | `tests/` | Unit tests, and an end-to-end test in Debian 13 containers |
 
 Each role's `defaults/main.yml` lists and explains its settings.
@@ -72,19 +73,9 @@ there, so git reaches it over IPv4. Panda itself resolves through the router.
 
 ### Network
 
-The router (a UniFi UCG-Fiber) needs these flows allowed. Replies to them are
-established connections. Hosts on the same VLAN, such as Nexus and Panda on
-10.10.10.0/24, reach each other without the router.
-
-| From | To | Port | For |
-| --- | --- | --- | --- |
-| Pi, 10.10.40.45 | Panda 10.10.10.2, Nexus 10.10.10.10 | TCP 22 | Ansible over SSH |
-| Pi | Panda 10.10.10.2 | UDP and TCP 53 | Pi's DNS, and Panda's health check |
-| Pi | Nexus 10.10.10.10 | TCP 443 (Forgejo's port, if not behind a proxy on 443) | infra-private and Nexus's stack repositories |
-| Pi | Internet | TCP 22 | The cloud VMs, 18.217.128.50 and 3.150.102.119 |
-| Pi | Internet | TCP 443 | GitHub, PyPI and Ansible Galaxy (Ansible itself), Pushover, healthchecks.io |
-| Pi, Panda, Nexus | Internet | TCP 23 | Borg to the Storage Box |
-| Pi, Panda, Nexus | Internet | TCP 80 and 443 | Package updates and image pulls (Debian, Raspberry Pi OS, Docker), healthchecks.io |
+[docs/firewall.md](docs/firewall.md) lists every connection the network must
+allow for these hosts: Pi to each host, DNS, Forgejo, Borg, updates, and
+people's own access.
 
 Every host has two login users, both keys only with passwordless sudo:
 
