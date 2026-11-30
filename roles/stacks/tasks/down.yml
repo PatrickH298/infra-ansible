@@ -1,6 +1,6 @@
-# Stops every stack cleanly, last first, and (unless stacks_remove_unlisted is
-# false, as for stacks down) takes down stacks no longer listed: their named
-# volumes and data stay. Sets stacks_stopped, so a failure after this point
+# Stops every stack cleanly, last first (or only stacks_only's, for stacks
+# down --stack), and, unless stacks_remove_unlisted is false as for stacks
+# down, takes down stacks no longer listed: their named volumes and data stay. Sets stacks_stopped, so a failure after this point
 # starts them again (playbooks/daily.yml).
 
 - name: Find the stacks deployed here
@@ -29,7 +29,7 @@
   # Stacks never deployed are stopped too when they were just staged (a
   # half-finished first deployment); stacks down only stops deployed ones.
   loop: >-
-    {{ stacks_removed + (stacks_names | reverse
+    {{ stacks_removed + (stacks_selected | reverse
        | select('in', stacks_deployed_names + (stacks_names if stacks_staged | default(false) else [])) | list) }}
   register: stacks_down
   changed_when: "'Removed' in stacks_down.stderr or 'Stopped' in stacks_down.stderr"

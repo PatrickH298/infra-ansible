@@ -302,6 +302,23 @@ infra_run stacks-up panda || fail "stacks-up"
 [[ $(running panda web) -ge 1 ]] || fail "panda's stacks not started"
 pass "stacks-down/up acted on panda alone"
 
+step "Stacks down and up for one stack only"
+infra_run stacks-down authentik --stack web || fail "stacks-down --stack"
+(($(running authentik web) == 0)) || fail "web still running"
+[[ $(running authentik proxy) -ge 1 ]] || fail "stacks-down --stack web stopped proxy"
+infra_run stacks-up authentik --stack nope && fail "stacks-up accepted an unknown stack"
+infra_run stacks-up authentik --stack web || fail "stacks-up --stack"
+[[ $(running authentik web) -ge 1 ]] || fail "web not started"
+pass "stacks-down/up --stack acted on that stack alone, and refused an unknown one"
+
+step "A project Ansible does not manage is reported"
+on panda sh -c 'mkdir -p /root/old-web && printf "services:\n  old:\n    image: 172.29.250.21:5000/busybox:1.37\n    command: [sleep, infinity]\n    init: true\n" > /root/old-web/compose.yaml && cd /root/old-web && docker compose -p old-web up -d --quiet-pull' >/dev/null 2>&1
+infra_run sync panda >"$TEST_WORK/sync-unmanaged.log" 2>&1 || fail "sync with an unmanaged project"
+grep -q 'not managed by Ansible: old-web' "$TEST_WORK/sync-unmanaged.log" || fail "no warning about old-web"
+[[ $(running panda old-web) -ge 1 ]] || fail "the unmanaged project was touched"
+on panda sh -c 'cd /root/old-web && docker compose -p old-web down' >/dev/null 2>&1
+pass "an unmanaged project was reported and left alone"
+
 step "A failed host skips the hosts that depend on it"
 count=$(pushovers)
 TEST_PANDA_FAIL=1 infra_run daily && fail "the daily run passed with panda failing"

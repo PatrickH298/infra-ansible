@@ -3,13 +3,17 @@
 # top datasets last and works on each one recursively.
 #
 #   zfs-maint snapshot <name> <dataset>...
-#       One atomic zfs snapshot -r of every dataset as <dataset>@<name>.
-#       Prints "created", or "exists" when the first dataset already has it.
+#       One atomic zfs snapshot -r of every dataset, and prints the name it
+#       took: <name>, or <name>-2, -3... when a dataset or one inside it has
+#       that name already (a second run the same day). A rollback can leave
+#       one dataset without an earlier snapshot, so the name is never reused.
 #   zfs-maint prune-count <prefix> <keep> <dataset>...
-#       Keeps the newest <keep> snapshots named <prefix>* of each dataset,
-#       destroying older ones recursively. Prints each one destroyed.
+#       Keeps the newest <keep> snapshot names starting with <prefix>, and
+#       destroys every older one, in each dataset and every one inside it
+#       (wherever a rollback left it). Prints each one destroyed.
 #   zfs-maint prune-age <prefix> <hours> <dataset>...
-#       Destroys snapshots named <prefix>* older than <hours>, recursively.
+#       Destroys the snapshots starting with <prefix> older than <hours>, in
+#       each dataset and every one inside it.
 #   zfs-maint mount <name> <root> <dataset>...
 #       Mounts <dataset>@<name> of each dataset and every filesystem inside
 #       it read-only at <root>/<dataset>/@ and prints each mount path.
@@ -21,52 +25,58 @@ export LC_ALL=C
 die() { echo "zfs-maint: $*" >&2; exit 1; }
 snapshot_exists() { zfs list -H -o name -t snapshot "$1" >/dev/null 2>&1; }
 
-# Snapshot names (after the @) of one dataset itself, oldest first.
-own_snapshots() { # <dataset> <prefix>
-  zfs list -H -p -o name,creation -t snapshot -d 1 -s creation "$1" \
-    | awk -v ds="$1" -v p="$2" -F'\t' 'index($1, ds "@" p) == 1 { print substr($1, length(ds) + 2) "\t" $2 }'
+# Every snapshot under the datasets whose name starts with <prefix>:
+# "<dataset> <name> <creation>" lines, tab-separated.
+prefixed_snapshots() { # <prefix> <dataset>...
+  local prefix=$1
+  shift
+  zfs list -H -p -o name,creation -t snapshot -r "$@" \
+    | awk -F'\t' -v p="$prefix" '{ at = index($1, "@"); n = substr($1, at + 1); if (index(n, p) == 1) print substr($1, 1, at - 1) "\t" n "\t" $2 }'
 }
 
 cmd=${1:-}
 shift || true
 case $cmd in
   snapshot)
-    name=${1:?name}; shift
+    base=${1:?name}; shift
     (($#)) || die "no datasets"
-    if snapshot_exists "$1@$name"; then
-      echo exists
-      exit 0
-    fi
+    # Every snapshot name in use anywhere under the datasets.
+    taken=$(zfs list -H -o name -t snapshot -r "$@" | sed 's/.*@//' | sort -u)
+    name=$base n=1
+    while grep -qxF -- "$name" <<<"$taken"; do
+      n=$((n + 1))
+      name=$base-$n
+    done
     args=()
     for ds in "$@"; do args+=("$ds@$name"); done
     zfs snapshot -r "${args[@]}"
-    echo created
+    echo "$name"
     ;;
   prune-count)
     prefix=${1:?prefix} keep=${2:?keep}; shift 2
     if ! [[ $keep =~ ^[0-9]+$ ]] || ((keep == 0)); then die "keep must be a positive number"; fi
-    for ds in "$@"; do
-      mapfile -t names < <(own_snapshots "$ds" "$prefix" | cut -f1)
-      excess=$((${#names[@]} - keep))
-      for ((i = 0; i < excess; i++)); do
-        zfs destroy -r "$ds@${names[i]}"
-        echo "$ds@${names[i]}"
-      done
-    done
+    snapshots=$(prefixed_snapshots "$prefix" "$@")
+    # The names to keep: the newest <keep>, by their newest creation anywhere.
+    keepers=$(awk -F'\t' '$3 > m[$2] { m[$2] = $3 } END { for (n in m) print m[n] "\t" n }' <<<"$snapshots" \
+      | sort -rn | head -n "$keep" | cut -f2)
+    while IFS=$'\t' read -r ds name _; do
+      [[ -n $name ]] || continue
+      grep -qxF -- "$name" <<<"$keepers" && continue
+      zfs destroy "$ds@$name"
+      echo "$ds@$name"
+    done <<<"$snapshots"
     ;;
   prune-age)
     prefix=${1:?prefix} hours=${2:?hours}; shift 2
     [[ $hours =~ ^[0-9]+$ ]] || die "hours must be a number"
     cutoff=$(($(date +%s) - hours * 3600))
-    for ds in "$@"; do
-      while IFS=$'\t' read -r snap created; do
-        [[ -n $snap ]] || continue
-        if ((created < cutoff)); then
-          zfs destroy -r "$ds@$snap"
-          echo "$ds@$snap"
-        fi
-      done < <(own_snapshots "$ds" "$prefix")
-    done
+    while IFS=$'\t' read -r ds name created; do
+      [[ -n $name ]] || continue
+      if ((created < cutoff)); then
+        zfs destroy "$ds@$name"
+        echo "$ds@$name"
+      fi
+    done < <(prefixed_snapshots "$prefix" "$@")
     ;;
   mount)
     name=${1:?name} root=${2:?root}; shift 2

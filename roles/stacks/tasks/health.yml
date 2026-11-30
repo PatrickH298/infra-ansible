@@ -4,7 +4,7 @@
 - name: Check each stack's containers
   ansible.builtin.command:
     argv: [docker, compose, --project-name, "{{ item }}", ps, --all, --format, json]
-  loop: "{{ stacks_names }}"
+  loop: "{{ stacks_selected }}"
   register: stacks_ps
   changed_when: false
   check_mode: false

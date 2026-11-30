@@ -8,8 +8,11 @@
   infra-run sync HOST [--check]     deploy what changed on one host
   infra-run setup HOST              set up a new or rebuilt cloud VM (replaces
                                     its old SSH host key)
-  infra-run stacks-down HOST        stop every stack on one host, for a reboot
-  infra-run stacks-up HOST          start them again and check their health
+  infra-run stacks-down HOST [--stack NAME]...
+                                    stop every stack on one host (or only the
+                                    ones named), for a reboot or a rollback
+  infra-run stacks-up HOST [--stack NAME]...
+                                    start them again and check their health
   infra-run fetch                   fetch every repository, nothing else
   infra-run status                  how the last runs went
   infra-run notify-test             send a test notification and pings
@@ -462,6 +465,8 @@ def cmd_single(args, argv):
     host = known_host(args.host)
     handle = prepare(argv, hosts=[host])  # noqa: F841 (the lock)
     extra = ["--check", "--diff"] if getattr(args, "check", False) else []
+    if getattr(args, "stack", None):
+        extra += ["-e", json.dumps({"stacks_only": args.stack})]
     if args.command == "setup":
         address = host_address(host)
         if address and not args.check:
@@ -527,6 +532,8 @@ def main():
         p = sub.add_parser(name, help=text)
         p.add_argument("host")
         p.add_argument("--check", action="store_true", help="check mode: show what would change, change nothing")
+        if name in ("stacks-down", "stacks-up"):
+            p.add_argument("--stack", action="append", metavar="NAME", help="only this stack (repeat for more)")
     sub.add_parser("fetch", help="fetch every repository")
     sub.add_parser("status", help="how the last runs went")
     sub.add_parser("notify-test", help="send a test notification and pings")

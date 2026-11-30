@@ -5,6 +5,13 @@
 #   infra-run stacks-down <host>
 #   (reboot; on Nexus, unlock it over SSH)
 #   infra-run stacks-up <host>
+#
+# With --stack (stacks_only), only those stacks: to roll back one stack's
+# datasets on Nexus, for example.
+#
+#   infra-run stacks-down nexus --stack immich
+#   (sudo zfs rollback ...)
+#   infra-run stacks-up nexus --stack immich
 
 - name: Check the target
   hosts: localhost
@@ -18,10 +25,18 @@
   become: true
   gather_facts: false
   vars:
-    infra_stack_names: []
+    infra_stack_names: "{{ (stacks | default([]) + private_stacks | default([])) | map(attribute='name') | list }}"
   tasks:
     - name: Stop every stack on this host
       block:
+        - name: Refuse a stack this host does not have
+          ansible.builtin.assert:
+            that: stacks_only | default([]) | reject('in', infra_stack_names) | list | length == 0
+            fail_msg: >-
+              {{ stacks_only | default([]) | reject('in', infra_stack_names) | join(', ') }}: not a stack of
+              {{ inventory_hostname }} ({{ infra_stack_names | join(', ') }}).
+            quiet: true
+
         - name: "Step: stop"
           ansible.builtin.set_fact:
             infra_step: stop

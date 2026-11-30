@@ -30,3 +30,6 @@ stacks_stage_dir: "{{ infra_cache_dir }}/stage/{{ inventory_hostname }}"
 # no_log tasks.
 stacks_all: "{{ stacks + private_stacks }}"
 stacks_names: "{{ stacks_all | map(attribute='name') | list }}"
+# The stacks stacks down and stacks up act on: stacks_only (infra-run's
+# --stack) in list order, or all of them.
+stacks_selected: "{{ stacks_names | select('in', stacks_only) | list if stacks_only is defined else stacks_names }}"

@@ -98,6 +98,7 @@ infra-run sync nexus --check   # what a sync would change
 infra-run setup bytebandit     # set up a new or rebuilt cloud VM
 infra-run stacks-down nexus    # stop every stack on one host
 infra-run stacks-up nexus      # start them again and check their health
+infra-run stacks-down nexus --stack immich   # only that stack (repeat --stack for more)
 infra-run status               # how the last runs went
 infra-run notify-test          # a test Pushover and healthchecks.io pings
 ```
@@ -126,7 +127,8 @@ A sync never upgrades, backs up or reboots.
 **Reboot a host by hand**: `infra-run stacks-down <host>`, reboot (on Nexus,
 unlock it over SSH through dropbear), then `infra-run stacks-up <host>`.
 `stacks-down` and `stacks-up` only stop and start what is deployed; they never
-change it.
+change it. With `--stack`, they act on those stacks alone: to roll back one
+stack's datasets on Nexus ([Nexus storage](#nexus-storage)).
 
 ## The daily run
 
@@ -214,7 +216,7 @@ Two sets of ZFS snapshots, both recursive, configured in
 
 | Set | Taken by | When | Datasets | Kept |
 | --- | --- | --- | --- | --- |
-| `maint-YYYY-MM-DD` | Ansible | Daily window, apps stopped | `hddpool/encrypted-parent/group-replicated`, `nvmepool/encrypted-parent`, `nvmepool/ROOT`, `nvmepool/home` | 30 |
+| `maint-YYYY-MM-DD` (`-2`, `-3`… for another run that day) | Ansible | Daily window, apps stopped | `hddpool/encrypted-parent/group-replicated`, `nvmepool/encrypted-parent`, `nvmepool/ROOT`, `nvmepool/home` | 30 |
 | `autosnap_…_frequently` | sanoid | Every 60 minutes | `hddpool`, `nvmepool/encrypted-parent` | 48 |
 | `sync-YYYY-MM-DD-HHMM` | Ansible | Before a manual sync, apps running | The maintenance datasets | 48 hours |
 
@@ -231,6 +233,35 @@ Two sets of ZFS snapshots, both recursive, configured in
   paths cannot collide.
 - Ansible never reboots Nexus: booting needs the unlock passphrase, entered
   over SSH (dropbear in the initramfs).
+
+Each stack's named volumes are binds to datasets of its own, under
+`nvmepool/encrypted-parent/docker-volumes/<stack>`, and to
+`hddpool/encrypted-parent/group-replicated` for data worth an off-site copy.
+Data elsewhere under `hddpool/encrypted-parent` gets the hourly snapshots only,
+not Borg, on purpose. "Compose Stacks for infra-ansible" (a doc beside the
+design) describes the layout.
+
+**Rolling back one stack:**
+
+```bash
+infra-run stacks-down nexus --stack immich
+```
+
+```bash
+sudo zfs rollback -r nvmepool/encrypted-parent/docker-volumes/immich@maint-2026-12-01
+```
+
+```bash
+infra-run stacks-up nexus --stack immich
+```
+
+- A `maint-` snapshot was taken with every app stopped: the safe point for a
+  database. Hourly and `sync-` snapshots were taken with the apps running.
+- `-r` destroys the dataset's snapshots newer than that one. Ansible's next
+  snapshot never reuses a name a rollback removed from a dataset. Its pruning
+  also reaches every dataset inside the listed ones.
+- A dataset several stacks share (documents, media) rolls back for all of them:
+  name each with `--stack`.
 
 ## Backups
 
@@ -343,6 +374,13 @@ Panda and Nexus are taken over in place:
 Stacks move to `/opt/stacks/<name>` with the same Compose project names, so
 named volumes carry over. A stack whose compose file keeps state in relative
 paths beside it needs those paths moved, or listed under `preserve`.
+
+A project running under a name other than its inventory name keeps running:
+Ansible manages projects by their inventory names only. Take it down by hand
+before Ansible's first run there (`docker compose -p <old name> down`). On
+Nexus this matters most: a bind volume keeps its data under any project name,
+so the old and the new containers would share the same data. Every run lists
+the projects it does not manage in its output.
 
 ## A new or rebuilt cloud VM
 

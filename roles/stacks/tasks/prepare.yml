@@ -62,6 +62,30 @@
     # synchronize connects as Pi's user; on Pi itself it is local.
     use_ssh_args: true
 
+# A stack still running under another project name (before the takeover of a
+# host at home) would share its data with the one Ansible starts: bind
+# volumes keep their data whatever the project is called. Say so.
+- name: Find the Compose projects running here
+  ansible.builtin.command:
+    argv: [docker, compose, ls, --format, json]
+  register: stacks_ls
+  changed_when: false
+  check_mode: false
+
+- name: Warn about projects Ansible does not manage
+  ansible.builtin.debug:
+    msg: >-
+      Running here, not managed by Ansible: {{ stacks_unmanaged | join(', ') }}. If one of them is a stack
+      under an old project name, take it down by hand (docker compose -p <name> down) before Ansible starts
+      the stack under its new name.
+  vars:
+    stacks_unmanaged: >-
+      {{ stacks_ls.stdout | default('[]', true) | from_json
+         | rejectattr('Name', 'in', stacks_names)
+         | rejectattr('ConfigFiles', 'search', '^' ~ stacks_root ~ '/')
+         | map(attribute='Name') | list }}
+  when: stacks_unmanaged | length > 0
+
 - name: Create the stacks' host directories
   ansible.builtin.file:
     path: "{{ item.path }}"

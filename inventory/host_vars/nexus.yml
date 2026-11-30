@@ -14,9 +14,16 @@ maintenance_reboot: false
 # back up.
 backup_method: zfs
 
+# Each stack's named volumes are binds to datasets of its own: under
+# nvmepool/encrypted-parent/docker-volumes/<stack> for its state, and on
+# hddpool/encrypted-parent/group-replicated for data worth an off-site copy.
+# Data elsewhere under hddpool/encrypted-parent is left out of Borg on
+# purpose: the frequent set's hourly snapshots only.
+
 # The maintenance set, maint-YYYY-MM-DD: taken by Ansible in the daily window
 # with the apps stopped, recursively, in one atomic command. Borg backs up
-# exactly these. No dataset here may be inside another one listed.
+# exactly these, every dataset inside them included (a new stack's datasets
+# too). No dataset here may be inside another one listed.
 zfs_maintenance_datasets:
   - hddpool/encrypted-parent/group-replicated
   - nvmepool/encrypted-parent

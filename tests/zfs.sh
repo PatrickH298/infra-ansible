@@ -34,13 +34,19 @@ echo app >"$WORK/pools/nvme/enc/app/file"
 echo db >"$WORK/pools/nvme/enc/app/db/file"
 DATASETS=(zt-hdd/group zt-nvme/enc zt-nvme/home)
 
-[[ $("$ZM" snapshot maint-2026-01-01 "${DATASETS[@]}") == created ]] || fail "snapshot not created"
-[[ $("$ZM" snapshot maint-2026-01-01 "${DATASETS[@]}") == exists ]] || fail "existing snapshot not reported"
+[[ $("$ZM" snapshot maint-2026-01-01 "${DATASETS[@]}") == maint-2026-01-01 ]] || fail "snapshot not created"
 for ds in zt-hdd/group zt-nvme/enc zt-nvme/enc/app zt-nvme/enc/app/db zt-nvme/home; do
   zfs list -H -t snapshot "$ds@maint-2026-01-01" >/dev/null || fail "$ds@maint-2026-01-01 missing (not recursive)"
 done
 zfs list -H -t snapshot zt-hdd@maint-2026-01-01 >/dev/null 2>&1 && fail "snapshot outside the listed datasets"
 pass "one recursive snapshot of every listed dataset"
+
+# A rollback of one stack's dataset (-r) destroys its newer snapshots; a second
+# run the same day must still snapshot that dataset, under a new name.
+zfs destroy zt-nvme/enc/app/db@maint-2026-01-01
+[[ $("$ZM" snapshot maint-2026-01-01 "${DATASETS[@]}") == maint-2026-01-01-2 ]] || fail "a taken name was reused"
+zfs list -H -t snapshot zt-nvme/enc/app/db@maint-2026-01-01-2 >/dev/null || fail "the rolled-back dataset has no new snapshot"
+pass "a second snapshot the same day takes a new name, every dataset included"
 
 for d in 02 03 04 05; do
   sleep 1.1
@@ -51,9 +57,17 @@ done
 left=$(snaps zt-nvme/enc/app/db | grep -c '@maint-')
 ((left == 2)) || fail "expected 2 maint snapshots left on a child, found $left"
 snaps zt-nvme/enc/app/db | grep -q '@maint-2026-01-05' || fail "newest maint snapshot pruned"
-snaps zt-nvme/enc/app/db | grep -q '@maint-2026-01-01' && fail "oldest maint snapshot kept"
+snaps zt-nvme/enc/app/db | grep -q '@maint-2026-01-01' && fail "old maint snapshots kept"
 snaps zt-hdd/group | grep -q '@sync-' || fail "prune-count touched another prefix"
 pass "prune-count keeps the newest, recursively, and only its prefix"
+
+# A rollback of a listed dataset itself leaves the datasets inside it with
+# snapshots it no longer has: pruning still reaches them.
+zfs destroy zt-nvme/enc@maint-2026-01-04
+"$ZM" prune-count maint- 1 "${DATASETS[@]}" >/dev/null
+snaps zt-nvme/enc/app/db | grep -q '@maint-2026-01-04' && fail "a child's snapshot outlived its name on the top"
+snaps zt-nvme/enc/app/db | grep -q '@maint-2026-01-05' || fail "the newest name was pruned"
+pass "prune-count reaches snapshots a rollback left inside a dataset"
 
 [[ -z $("$ZM" prune-age sync- 1 "${DATASETS[@]}") ]] || fail "prune-age deleted a new snapshot"
 "$ZM" prune-age sync- 0 "${DATASETS[@]}" >/dev/null

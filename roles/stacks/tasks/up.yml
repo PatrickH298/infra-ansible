@@ -1,7 +1,7 @@
 # Starts the stacks, first listed first. With stacks_promote (the daily run
 # and a sync), the staged version replaces the running one's files first;
 # without it (stacks up), the stacks start from the files already there.
-# stacks_to_deploy narrows it (playbooks/sync.yml).
+# stacks_to_deploy (a sync) or stacks_only (stacks up --stack) narrows it.
 
 - name: Replace each stack's files with the staged version
   ansible.builtin.command:
@@ -10,7 +10,7 @@
          + (stacks_all | selectattr('name', 'eq', item) | map(attribute='preserve', default=[]) | first
             | map('regex_replace', '^(.*)$', '--filter=P /\1') | list)
          + [stacks_root ~ '/.next/' ~ item ~ '/', stacks_root ~ '/' ~ item ~ '/'] }}
-  loop: "{{ stacks_to_deploy | default(stacks_names) }}"
+  loop: "{{ stacks_to_deploy | default(stacks_selected) }}"
   register: stacks_promoted
   changed_when: stacks_promoted.stdout | length > 0
   when: stacks_promote | default(true)
@@ -18,7 +18,7 @@
 - name: Find the stacks deployed here
   ansible.builtin.stat:
     path: "{{ stacks_root }}/{{ item }}/.env"
-  loop: "{{ stacks_to_deploy | default(stacks_names) }}"
+  loop: "{{ stacks_to_deploy | default(stacks_selected) }}"
   register: stacks_present
 
 # stacks up only starts what was deployed before.
