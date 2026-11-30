@@ -131,6 +131,21 @@ class StackList(unittest.TestCase):
         errors = stacks.stack_errors([self.good(files=[{"path": ".env", "src": "a"}])])
         self.assertTrue(errors)
 
+    def test_datasets(self):
+        own = {"name": "nvmepool/encrypted-parent/docker-volumes/immich", "dirs": ["db", {"path": "cache", "mode": "0750"}]}
+        shared = {"name": "hddpool/encrypted-parent/group-replicated", "dirs": ["immich"]}
+        self.assertEqual(stacks.stack_errors([self.good(datasets=[own], shared_datasets=[shared])]), [])
+        # Two stacks with the same own dataset: it is a shared one.
+        errors = stacks.stack_errors([self.good(datasets=[own]), self.good(name="other", datasets=[own])])
+        self.assertTrue(any("shared_datasets" in e for e in errors))
+        # Shared datasets are made by hand: no properties.
+        errors = stacks.stack_errors([self.good(shared_datasets=[dict(shared, properties={"recordsize": "1M"})])])
+        self.assertTrue(errors)
+        # A path, or a pool alone, is not a dataset inside a pool.
+        self.assertTrue(stacks.stack_errors([self.good(datasets=[{"name": "/mnt/nvmepool/x"}])]))
+        self.assertTrue(stacks.stack_errors([self.good(datasets=[{"name": "nvmepool"}])]))
+        self.assertTrue(stacks.stack_errors([self.good(datasets=[dict(own, dirs=["../escape"])])]))
+
     def test_secret_values_never_appear_in_errors(self):
         errors = stacks.stack_errors([self.good(secrets=[{"path": "relative", "content": "TOPSECRET"}])])
         self.assertTrue(errors)

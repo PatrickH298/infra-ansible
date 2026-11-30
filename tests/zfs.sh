@@ -1,11 +1,14 @@
 #!/bin/bash
 # Tests roles/zfs/files/zfs-maint, Nexus's snapshot helper, on two small
 # file-backed pools shaped like Nexus's: an encrypted parent that is never
-# mounted, nested children, and a second pool. Needs root and ZFS (CI runs it
-# on the runner).
+# mounted, nested children, and a second pool. Then, with
+# ANSIBLE_PLAYBOOK set to an ansible-playbook command, the stacks role's
+# dataset step (tests/zfs-datasets.yml). Needs root and ZFS (CI runs it on
+# the runner).
 set -Eeuo pipefail
 
-ZM=$(cd "$(dirname "${BASH_SOURCE[0]}")/../roles/zfs/files" && pwd)/zfs-maint
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+ZM=$REPO/roles/zfs/files/zfs-maint
 WORK=$(mktemp -d /tmp/zfs-test.XXXXXX)
 MNT=$WORK/backup
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -84,5 +87,33 @@ touch "$MNT/zt-hdd/group/@/new" 2>/dev/null && fail "snapshot mount is writable"
 "$ZM" unmount "$MNT"
 findmnt -rn -o TARGET | grep -q "^$MNT/" && fail "mounts left after unmount"
 pass "snapshots mounted read-only at <root>/<dataset>/@, and unmounted"
+
+if [[ -n ${ANSIBLE_PLAYBOOK:-} ]]; then
+  # A dataset made by hand before Ansible, with its own setting and data.
+  zfs create zt-nvme/enc/vols
+  zfs create -o recordsize=8K zt-nvme/enc/vols/existing
+  install -d -m 0700 "$WORK/pools/nvme/enc/vols/existing/data"
+  echo kept >"$WORK/pools/nvme/enc/vols/existing/data/file"
+  play() { ANSIBLE_CONFIG=$REPO/ansible.cfg $ANSIBLE_PLAYBOOK -i localhost, "$REPO/tests/zfs-datasets.yml" "$@"; }
+
+  play --check >"$WORK/check.log" 2>&1 || { cat "$WORK/check.log"; fail "check mode"; }
+  grep -q 'Would create these datasets: zt-nvme/enc/vols/app\.' "$WORK/check.log" || fail "check mode did not list the new dataset"
+  zfs list zt-nvme/enc/vols/app >/dev/null 2>&1 && fail "check mode created a dataset"
+
+  play >"$WORK/run.log" 2>&1 || { cat "$WORK/run.log"; fail "the dataset step"; }
+  [[ $(zfs get -H -o value recordsize zt-nvme/enc/vols/app) == 16K ]] || fail "new dataset without its property"
+  [[ $(zfs get -H -o value recordsize zt-nvme/enc/vols/existing) == 8K ]] || fail "an existing dataset was changed"
+  [[ -d $WORK/pools/nvme/enc/vols/app/db && -d $WORK/pools/hdd/group/app ]] || fail "directories not created"
+  [[ $(stat -c '%a %u' "$WORK/pools/nvme/enc/vols/app/cache") == "750 1000" ]] || fail "directory owner or mode"
+  [[ $(stat -c %a "$WORK/pools/nvme/enc/vols/existing/data") == 700 ]] || fail "an existing directory was changed"
+  play 2>&1 | grep -q 'changed=0 ' || fail "a second run changed something"
+  pass "own datasets created once, existing ones and shared ones left as they are"
+
+  zfs destroy zt-nvme/enc/vols/app
+  install -d "$WORK/pools/nvme/enc/vols/app" && echo stray >"$WORK/pools/nvme/enc/vols/app/stray"
+  play >"$WORK/occupied.log" 2>&1 && fail "created a dataset over existing files"
+  grep -q 'already holds files' "$WORK/occupied.log" || fail "no reason given for refusing"
+  pass "refused to mount a new dataset over existing files"
+fi
 
 echo "All ZFS helper tests passed."

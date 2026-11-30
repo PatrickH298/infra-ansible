@@ -16,7 +16,8 @@ a stack gives it new, empty volumes.
 2. **Stage** (`prepare.yml`): Pi copies the checkout without `.git`, places the
    `files` listed below and writes `.env`. Then it sends every stack of the
    host to `/opt/stacks/.next/` there with rsync, deleting what is no longer
-   staged. The stacks' `host_dirs` and `secrets` are written on the host.
+   staged. On the host, the stacks' datasets are checked and the missing ones
+   created (`datasets.yml`, below), then `host_dirs` and `secrets` are written.
 3. **Pull** (`pull.yml`): `docker compose pull` from the staged files, while
    the running stacks carry on.
 4. **Stop** (`down.yml`, daily run only): `docker compose down`, last stack
@@ -86,7 +87,45 @@ stacks:
     # Paths in the stack directory a deployment never deletes (state a stack
     # keeps beside its compose file). Prefer named volumes or /srv.
     preserve: []
+
+    # ZFS hosts (Nexus). This stack's own datasets: created if missing, with
+    # these properties, and never changed after. One that exists already,
+    # made by hand, is used as it is. dirs are created inside it if missing
+    # (default root, 0755) and never changed after.
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/immich
+        properties:
+          recordsize: 16K
+        dirs:
+          - postgress
+          - path: cache
+            owner: "1000"
+            mode: "0750"
+    # Datasets several stacks use: always created by hand. Each must exist and
+    # be mounted, or the run stops before anything is stopped. dirs as above.
+    shared_datasets:
+      - name: hddpool/encrypted-parent/group-replicated
+        dirs:
+          - immich
 ```
+
+### Datasets
+
+Ansible never destroys a dataset, and never changes one that exists: not its
+properties, not its directories. A stack removed from the list leaves its
+datasets as they are.
+
+- **A stack's own dataset** (`datasets`) is created with `zfs create`, without
+  `-p`, so its parent must exist. It is not created when its parent's
+  mountpoint is `none` or `legacy`, or when files are already where it would
+  be mounted (they would be hidden).
+- **A shared dataset** (`shared_datasets`) is created by hand. A run stops if
+  one is missing or not mounted. A dataset that two stacks list under
+  `datasets` is refused: it belongs under `shared_datasets`.
+- **Taking over existing datasets:** list each stack's own datasets as they
+  are named today. `infra-run daily --check nexus` then lists the datasets it
+  would create. On a host whose datasets all exist, that list is empty.
+  Anything in it is a new dataset or a misspelt name.
 
 Every run checks the list first (`validate.yml` and the `stack_errors` filter
 in `filter_plugins/stacks.py`). The errors name stacks and paths, never values.

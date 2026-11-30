@@ -241,6 +241,20 @@ Data elsewhere under `hddpool/encrypted-parent` gets the hourly snapshots only,
 not Borg, on purpose. "Compose Stacks for infra-ansible" (a doc beside the
 design) describes the layout.
 
+Each stack lists its datasets in its inventory entry
+([roles/stacks/README.md](roles/stacks/README.md#datasets)):
+- **Its own datasets** (`datasets`): Ansible creates them if missing, and
+  never changes one that exists, so the datasets made by hand before the
+  takeover are used as they are.
+- **Shared ones** (`shared_datasets`): always created by hand. A run stops
+  before anything is stopped if one is missing.
+
+`infra-run daily --check nexus` lists the datasets a run would create: none,
+once every name in the inventory matches the datasets on Nexus.
+
+Docker's own networks keep out of 172.18.0.0/16, which the stacks with static
+addresses use (`docker_daemon_extra` in `host_vars/nexus.yml`).
+
 **Rolling back one stack:**
 
 ```bash
@@ -250,6 +264,8 @@ infra-run stacks-down nexus --stack immich
 ```bash
 sudo zfs rollback -r nvmepool/encrypted-parent/docker-volumes/immich@maint-2026-12-01
 ```
+
+(By hand: Ansible never rolls back.)
 
 ```bash
 infra-run stacks-up nexus --stack immich
