@@ -1,14 +1,18 @@
 # The login users are users_logins (playbooks/group_vars/all.yml): roles/sshd
-# allows exactly those.
+# allows them, with keys from Pi's checkout of ssh-pubkeys (ssh_pubkeys_dir):
+# every *.pub file in each one's key_dir.
+#
+# An account that exists already keeps its uid, gid, groups, shell and
+# password; Ansible only adds it to sudo.
 
-# Where the keys come from: Pi's checkout of ssh-pubkeys (ssh_pubkeys_dir),
-# every *.pub file in the directory named by key_dir above.
+# Every other login account (uid 1000 to 59999), such as an image's default
+# user or a personal account: its password is locked, nothing else. It can
+# still log in over SSH with the keys in its own ~/.ssh/authorized_keys.
+users_lock_others: true
 
-# Every other login account (uid 1000 to 59999), such as a default user from
-# an image, is disabled: locked, expired, no shell. Not deleted, so files and
-# anything that refers to it stay.
-users_disable_others: true
-# Lock root's password too (cloud VMs; hosts at home keep it for the console).
+# root's password, as a crypt hash (mkpasswd --method=yescrypt), from the
+# vault: it is for the console only, since SSH never accepts root. Without
+# one, users_lock_root decides.
+users_root_password_hash: "{{ vault_root_password_hash | default('') }}"
+# With no hash: lock root's password (true), or leave it as it is (false).
 users_lock_root: true
-# Add admin to the docker group where Docker runs.
-users_admin_docker: "{{ docker_enabled | default(true) }}"

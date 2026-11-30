@@ -1,4 +1,6 @@
 # EXAMPLE ONLY: encrypt with ansible-vault before committing real values.
+# root's console password on every host, as a hash: mkpasswd --method=yescrypt
+vault_root_password_hash: 'replace-me'
 vault_pushover_token: replace-me
 vault_pushover_user: replace-me
 # 64 hex characters: the key entered in the Pushover apps.

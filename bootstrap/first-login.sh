@@ -1,8 +1,8 @@
 #!/bin/bash
 # First login for Ansible on a host it does not manage yet: creates admin
-# (uid 1500) and ansible (uid 1501) with their keys from ssh-pubkeys, and
-# passwordless sudo, so Pi can log in as ansible. Ansible's own roles
-# (users, sshd) then take over and replace what this sets up.
+# (uid 1500) and ansible (uid 1501) if they do not exist, installs their keys
+# from ssh-pubkeys and gives them passwordless sudo, so Pi can log in as
+# ansible. Ansible's own roles (users, sshd) then take over.
 #
 # Hosts at home (taken over in place): as root, once.
 #   curl -fsSL https://raw.githubusercontent.com/PatrickH298/infra-ansible/main/bootstrap/first-login.sh -o first-login.sh
@@ -52,11 +52,13 @@ for entry in admin:1500:current-workstations ansible:1501:automation; do
   keys=$(keys_of "$keys_dir/$dir")
   if ! id "$user" >/dev/null 2>&1; then
     getent group "$user" >/dev/null || groupadd -g "$uid" "$user"
-    useradd -m -u "$uid" -g "$user" -s /bin/bash "$user"
+    # No password at all ("*"): keys only, and a locked password cannot block them.
+    useradd -m -u "$uid" -g "$user" -s /bin/bash -p '*' "$user"
     echo "first-login: created $user"
   fi
-  # No password at all ("*"): keys only, and a locked password cannot block them.
-  usermod -p '*' -s /bin/bash -aG sudo "$user"
+  # An existing account keeps its ids, groups, shell and password: it is only
+  # added to sudo.
+  usermod -aG sudo "$user"
   printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$user" >"/etc/sudoers.d/10-$user.new"
   chmod 0440 "/etc/sudoers.d/10-$user.new"
   visudo -cqf "/etc/sudoers.d/10-$user.new"

@@ -71,9 +71,19 @@ Every host has two login users, both keys only with passwordless sudo:
   `current-workstations/`);
 - `ansible`, for every run (Pi's key, `automation/`).
 
-Every other login account is disabled. Root can never log in over SSH. On the
-cloud VMs root's password is locked too. Hosts at home keep it for the
-console: emergency mode asks for it, and `admin` has no password.
+Ansible creates `admin` and `ansible` where they are missing (uids 1500 and
+1501, a group of the same name, no password). An account that exists already
+keeps its uid, gid, groups, shell and password. Ansible only adds it to `sudo`.
+
+Every other login account, such as a personal account on Nexus, has its
+password locked and nothing else changed. It can still log in over SSH with
+the keys in its own `~/.ssh/authorized_keys`.
+
+Root can never log in over SSH. Its password, for the console, is
+`vault_root_password_hash` from the vault, the same on every host
+([examples/infra-private](examples/infra-private/README.md#roots-password)).
+Without one, root's password is locked on the cloud VMs and left as it is at
+home.
 
 ## Runs
 

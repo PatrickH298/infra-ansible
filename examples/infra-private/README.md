@@ -47,6 +47,7 @@ Every variable the vault must define, and where it is used:
 
 | Variable | Where | Used by |
 | --- | --- | --- |
+| `vault_root_password_hash` | `group_vars/all/vault.yml` | root's console password on every host, as a hash ([below](#roots-password)) |
 | `vault_pushover_token`, `vault_pushover_user`, `vault_pushover_e2ee_key` | `group_vars/all/vault.yml` | Pi's notifications (roles/control) |
 | `vault_healthchecks_run_started_url`, `vault_healthchecks_run_finished_url` | `group_vars/all/vault.yml` | The daily run's two healthchecks.io checks |
 | `vault_heartbeat_url` | each host's `vault.yml` | That host's 5-minute healthchecks.io check (roles/heartbeat) |
@@ -58,3 +59,29 @@ Every variable the vault must define, and where it is used:
 Copy existing secrets **exactly** from the VMs' data disks. `POSTGRES_PASSWORD`
 and the ip-valet database password must keep matching the databases, and
 authentik's secret key keeps sessions valid.
+
+## Root's password
+
+Every host gets the same root password, for the console only (SSH never
+accepts root). The vault holds its hash, never the password. Make the hash on
+your own machine; `mkpasswd` asks for the password without showing it:
+
+```bash
+sudo apt-get install -y whois
+```
+
+```bash
+mkpasswd --method=yescrypt
+```
+
+Put the output (it starts with `$y$`) in `inventory/group_vars/all/vault.yml`,
+in single quotes:
+
+```yaml
+vault_root_password_hash: '$y$j9T$...'
+```
+
+The next run of each host sets it. Ansible refuses a value that is not a
+hash, so a password pasted by mistake never reaches `/etc/shadow`. Keep the
+password itself in your password manager. A host can have its own: set
+`vault_root_password_hash` in that host's `vault.yml`.

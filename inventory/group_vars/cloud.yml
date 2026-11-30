@@ -16,7 +16,8 @@ docker_requires_mounts:
   - /srv
   - /var/lib/docker/volumes
 
-# No console to log in at, so root's password is locked too.
+# Without vault_root_password_hash, root's password is locked: there is no
+# console to log in at.
 users_lock_root: true
 # Lightsail's browser-based SSH trusts a certificate authority: turned off.
 sshd_disable_lightsail_ca: true

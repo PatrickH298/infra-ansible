@@ -1,4 +1,7 @@
-# Users allowed to log in over SSH: roles/users' logins.
+# Users allowed to log in over SSH: roles/users' logins, with the keys
+# Ansible installs, and the other login accounts roles/users found
+# (users_others), with the keys in their own ~/.ssh/authorized_keys.
 sshd_allow_users: "{{ users_logins | map(attribute='name') | list }}"
+sshd_other_users: "{{ users_others | default([]) }}"
 # Remove the certificate authority Lightsail's browser-based SSH relies on.
 sshd_disable_lightsail_ca: false

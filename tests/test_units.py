@@ -18,9 +18,11 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "bin"))
 sys.path.insert(0, str(REPO / "roles/stacks/filter_plugins"))
 sys.path.insert(0, str(REPO / "roles/zfs/test_plugins"))
+sys.path.insert(0, str(REPO / "roles/users/test_plugins"))
 
 import pushover_e2ee  # noqa: E402
 import stacks  # noqa: E402
+import users  # noqa: E402
 import zfs  # noqa: E402
 
 
@@ -140,6 +142,15 @@ class ZfsNested(unittest.TestCase):
         self.assertTrue(zfs.zfs_nested(("pool/a", "pool/a/b")))
         self.assertFalse(zfs.zfs_nested(("pool/a", "pool/ab")))
         self.assertFalse(zfs.zfs_nested(("pool/a", "pool/a")))
+
+
+class LoginUids(unittest.TestCase):
+    def test_range(self):
+        self.assertTrue(users.users_login_uid("1000"))
+        self.assertTrue(users.users_login_uid("59999"))
+        self.assertFalse(users.users_login_uid("999"))
+        self.assertFalse(users.users_login_uid("65534"))
+        self.assertFalse(users.users_login_uid("x"))
 
 
 class CollectKeys(unittest.TestCase):

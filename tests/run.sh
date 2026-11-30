@@ -178,13 +178,19 @@ done
 # --- first login (what cloud-infra's user_data does, or by hand at home) -----------
 
 step "First login on each host"
+# Panda already has an admin account, with its own ids, groups, shell and
+# password: Ansible must keep all of them and only add sudo.
+on panda sh -c 'useradd -m -u 1234 -g users -G audio -s /bin/sh admin && echo "admin:old-admin-password" | chpasswd'
+admin_before=$(on panda getent shadow admin | cut -d: -f2)
+# Panda's default user logs in with its own key: locked, not disabled.
+ssh-keygen -q -t ed25519 -N '' -C debian -f "$TEST_WORK/keys/debian"
+on panda install -d -m 0700 -o debian -g debian /home/debian/.ssh
+docker exec -i infra-test-panda install -m 0600 -o debian -g debian /dev/stdin /home/debian/.ssh/authorized_keys <"$TEST_WORK/keys/debian.pub"
 for h in "${HOSTS[@]}"; do
   docker cp "$TEST_WORK/repos/ssh-pubkeys" "infra-test-$h:/root/ssh-pubkeys"
   docker cp "$REPO/bootstrap/first-login.sh" "infra-test-$h:/root/first-login.sh"
   on "$h" bash /root/first-login.sh --keys-dir /root/ssh-pubkeys >/dev/null
 done
-# A host at home has a root password, for its console; the daily run keeps it.
-on panda sh -c 'echo "root:console-password" | chpasswd'
 # Hosts at home: their keys are checked once, by hand; here, scanned.
 : >"$TEST_WORK/known_hosts"
 for h in panda pi; do ssh-keyscan -T 5 "${IP[$h]}" >>"$TEST_WORK/known_hosts" 2>/dev/null; done
@@ -222,11 +228,13 @@ on authentik test -f /opt/stacks/proxy/config/placed.txt || fail "file from infr
 on authentik grep -q EXTRA /opt/stacks/proxy/compose.extra.yaml || fail "file from another stack not placed"
 [[ $(on authentik cat /srv/secrets/web/token) == test-token ]] || fail "secret not written"
 [[ $(on authentik stat -c %a /srv/secrets/web/token) == 400 ]] || fail "secret mode"
-on authentik grep -q '^AllowUsers admin ansible$' /etc/ssh/sshd_config.d/00-ansible.conf || fail "sshd settings"
+on authentik grep -q '^AllowUsers admin ansible debian$' /etc/ssh/sshd_config.d/00-ansible.conf || fail "sshd: AllowUsers"
+on authentik grep -q '^Match User debian$' /etc/ssh/sshd_config.d/00-ansible.conf || fail "sshd: the locked account's own keys"
 on authentik test -e /etc/ssh/sshd_config.d/00-user-data.conf && fail "first-login's sshd file not removed"
-[[ $(on authentik getent passwd debian | cut -d: -f7) == /usr/sbin/nologin ]] || fail "default user still has a shell"
-[[ $(on authentik passwd -S debian | awk '{print $2}') == L ]] || fail "default user not locked"
-[[ $(on authentik passwd -S root | awk '{print $2}') == L ]] || fail "root not locked on a cloud VM"
+[[ $(on authentik passwd -S debian | awk '{print $2}') == L ]] || fail "default user's password not locked"
+[[ $(on authentik getent passwd debian | cut -d: -f7) == /bin/bash ]] || fail "default user's shell changed"
+[[ -z $(on authentik getent shadow debian | cut -d: -f8) ]] || fail "default user expired"
+[[ $(on authentik passwd -S root | awk '{print $2}') == L ]] || fail "root not locked on a cloud VM without a hash"
 on authentik systemctl is-active -q heartbeat.timer || fail "heartbeat timer"
 on authentik dpkg -s unattended-upgrades >/dev/null 2>&1 && fail "unattended-upgrades still installed"
 pass "authentik set up: stacks, files, secrets, users, sshd, heartbeat"
@@ -251,7 +259,18 @@ grep -q '/ping/run-finished' "$TEST_WORK/requests.jsonl" || fail "no run-finishe
 for h in "${HOSTS[@]}"; do
   on "$h" borg-run list --short | grep -q "^$h-" || fail "$h: no Borg archive"
 done
-[[ $(on panda passwd -S root | awk '{print $2}') != L ]] || fail "root locked on a host at home"
+root_hash=$(sed -n "s/^vault_root_password_hash: '\(.*\)'$/\1/p" "$REPO/tests/private/inventory/group_vars/home.yml")
+for h in panda pi; do
+  [[ $(on "$h" getent shadow root | cut -d: -f2) == "$root_hash" ]] || fail "$h: root's password is not the vault's hash"
+done
+[[ $(on panda id -u admin) == 1234 && $(on panda id -gn admin) == users ]] || fail "existing admin's uid or group changed"
+on panda id -nG admin | tr ' ' '\n' | grep -qx audio || fail "existing admin lost a group"
+on panda id -nG admin | tr ' ' '\n' | grep -qx sudo || fail "existing admin not added to sudo"
+[[ $(on panda getent passwd admin | cut -d: -f7) == /bin/sh ]] || fail "existing admin's shell changed"
+[[ $(on panda getent shadow admin | cut -d: -f2) == "$admin_before" ]] || fail "existing admin's password changed"
+ssh -q -i "$TEST_WORK/keys/debian" -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile="$TEST_WORK/known_hosts" \
+  "debian@${IP[panda]}" true || fail "a locked account cannot log in with its own key"
+pass "root's hash set at home; existing admin kept; other accounts locked, keys still work"
 on pi test -x /usr/local/bin/infra-run || fail "pi: infra-run wrapper"
 on pi systemctl is-enabled -q infra-daily.timer || fail "pi: daily timer"
 [[ $(on pi stat -c %a /home/ansible/.config/infra/notify.json) == 600 ]] || fail "pi: notify.json mode"

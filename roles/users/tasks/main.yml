@@ -1,6 +1,11 @@
-# admin and ansible: keys only, no password, passwordless sudo. Their keys
-# come from Pi's checkout of ssh-pubkeys and go into root-owned files in
-# /etc/ssh/authorized_keys/ (roles/sshd points sshd there).
+# admin and ansible: SSH keys from Pi's checkout of ssh-pubkeys, in
+# root-owned files in /etc/ssh/authorized_keys/ (roles/sshd points sshd
+# there), and passwordless sudo.
+#
+# An account that already exists keeps its uid, gid, primary group, other
+# groups, shell and password: Ansible only adds it to sudo. An account
+# Ansible creates gets the uid in users_logins, a group of the same name and
+# id, bash, and no password.
 
 - name: Read the user and group databases
   ansible.builtin.getent:
@@ -28,37 +33,57 @@
   ansible.builtin.set_fact:
     users_keys: "{{ dict(users_collected.results | map(attribute='item.name') | zip(users_collected.results | map(attribute='stdout_lines'))) }}"
 
-- name: Create the users' groups
-  ansible.builtin.group:
-    name: "{{ item.name }}"
-    gid: "{{ item.uid }}"
-  loop: "{{ users_logins }}"
-  loop_control:
-    label: "{{ item.name }}"
-  # An existing group keeps its gid.
-  when: item.name not in ansible_facts.getent_group | default({})
+- name: Note which accounts exist already
+  ansible.builtin.set_fact:
+    users_missing: "{{ users_logins | map(attribute='name') | reject('in', ansible_facts.getent_passwd) | list }}"
+    users_taken_uids: "{{ ansible_facts.getent_passwd.values() | map(attribute=1) | map('int') | list }}"
+    users_taken_gids: "{{ ansible_facts.getent_group.values() | map(attribute=1) | map('int') | list }}"
 
-- name: Create the users
+- name: Create the accounts that do not exist yet
+  when: users_missing | length > 0
+  block:
+    - name: Refuse to reuse an id another account or group has
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - item.uid | int not in users_taken_uids
+          - item.name in ansible_facts.getent_group or item.uid | int not in users_taken_gids
+        fail_msg: >-
+          Cannot create {{ item.name }} with uid and gid {{ item.uid }}: that id is taken on this host.
+          Create the account by hand (bootstrap/first-login.sh), with any free id, and run again.
+      loop: "{{ users_logins | selectattr('name', 'in', users_missing) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Create their groups
+      ansible.builtin.group:
+        name: "{{ item.name }}"
+        gid: "{{ item.uid }}"
+      loop: "{{ users_logins | selectattr('name', 'in', users_missing) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      # A group of that name that exists already is used as it is.
+      when: item.name not in ansible_facts.getent_group
+
+    - name: Create the accounts
+      ansible.builtin.user:
+        name: "{{ item.name }}"
+        uid: "{{ item.uid }}"
+        group: "{{ item.name }}"
+        shell: /bin/bash
+        create_home: true
+        # "*" matches no password and, unlike a locked one, cannot stop key logins.
+        password: "*"
+      loop: "{{ users_logins | selectattr('name', 'in', users_missing) | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+# The one change to an existing account: membership of sudo, added to its
+# other groups, never replacing them.
+- name: Add both accounts to sudo
   ansible.builtin.user:
     name: "{{ item.name }}"
-    uid: "{{ item.uid }}"
-    group: "{{ item.name }}"
-    shell: /bin/bash
-    create_home: true
-    # "*" matches no password and, unlike a locked one, cannot stop key logins.
-    password: "*"
-  loop: "{{ users_logins }}"
-  loop_control:
-    label: "{{ item.name }}"
-  # An existing user keeps its uid.
-  when: item.name not in ansible_facts.getent_passwd | default({})
-
-- name: No password, bash, sudo for both users
-  ansible.builtin.user:
-    name: "{{ item.name }}"
-    password: "*"
-    shell: /bin/bash
-    groups: "{{ ['sudo'] + (['docker'] if item.name == 'admin' and users_admin_docker | bool else []) }}"
+    groups: [sudo]
     append: true
   loop: "{{ users_logins }}"
   loop_control:
@@ -69,7 +94,7 @@
     dest: "/etc/sudoers.d/10-{{ item.name }}"
     mode: "0440"
     content: |
-      # Ansible (roles/users): {{ item.name }} logs in with SSH keys only and has no password.
+      # Ansible (roles/users): {{ item.name }} logs in with SSH keys only.
       {{ item.name }} ALL=(ALL:ALL) NOPASSWD: ALL
     validate: visudo -cqf %s
   loop: "{{ users_logins }}"
@@ -97,30 +122,47 @@
   loop_control:
     label: "{{ item.name }}"
 
-- name: Disable every other login user
-  when: users_disable_others
-  block:
-    - name: Find the other login users
-      ansible.builtin.set_fact:
-        users_others: "{{ users_others | default([]) + [item.key] }}"
-      loop: "{{ ansible_facts.getent_passwd | dict2items }}"
-      loop_control:
-        label: "{{ item.key }}"
-      when:
-        - item.value[1] | int >= 1000
-        - item.value[1] | int < 60000
-        - item.key not in users_logins | map(attribute='name')
+# Every other login account (uid 1000 to 59999): its password is locked, and
+# nothing else changes. It can still log in over SSH with the keys in its own
+# ~/.ssh/authorized_keys (roles/sshd).
+- name: Find the other login accounts
+  ansible.builtin.set_fact:
+    users_others: >-
+      {{ ansible_facts.getent_passwd | dict2items
+         | rejectattr('key', 'in', users_logins | map(attribute='name'))
+         | selectattr('value.1', 'match', '^[0-9]+$')
+         | selectattr('value.1', 'users_login_uid')
+         | map(attribute='key') | sort }}
 
-    - name: Lock, expire and remove the shell of every other login user
-      ansible.builtin.user:
-        name: "{{ item }}"
-        password_lock: true
-        expires: 1
-        shell: /usr/sbin/nologin
-      loop: "{{ users_others | default([]) }}"
-
-- name: Lock root's password
+- name: Lock the password of every other login account
   ansible.builtin.user:
-    name: root
+    name: "{{ item }}"
     password_lock: true
-  when: users_lock_root
+  loop: "{{ users_others }}"
+  when: users_lock_others
+
+- name: Root's password
+  when: users_root_password_hash | length > 0 or users_lock_root
+  block:
+    - name: Check that it is a password hash, not a password
+      ansible.builtin.assert:
+        that: users_root_password_hash is match('^\$(y|gy|7|6|5|2[aby])\$[^\s:]+$')
+        fail_msg: >-
+          users_root_password_hash (vault_root_password_hash) must be a crypt hash, such as the
+          output of mkpasswd --method=yescrypt: it starts with $y$ or $6$. Never the password itself.
+        quiet: true
+      when: users_root_password_hash | length > 0
+
+    - name: Set root's password from the vault
+      ansible.builtin.user:
+        name: root
+        password: "{{ users_root_password_hash }}"
+        update_password: always
+      when: users_root_password_hash | length > 0
+      no_log: true
+
+    - name: Lock root's password
+      ansible.builtin.user:
+        name: root
+        password_lock: true
+      when: users_root_password_hash | length == 0
