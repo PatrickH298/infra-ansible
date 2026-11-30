@@ -42,7 +42,7 @@ jobs:
         run: ansible-lint
 
       - name: shellcheck
-        run: shellcheck bootstrap/*.sh tests/*.sh roles/users/files/collect-keys roles/data_disk/files/find-data-disk roles/zfs/files/zfs-maint
+        run: shellcheck bootstrap/*.sh tests/*.sh roles/*/files/*
 
       - name: actionlint
         run: actionlint

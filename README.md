@@ -252,8 +252,9 @@ Each stack lists its datasets in its inventory entry
 `infra-run daily --check nexus` lists the datasets a run would create: none,
 once every name in the inventory matches the datasets on Nexus.
 
-Docker's own networks keep out of 172.18.0.0/16, which the stacks with static
-addresses use (`docker_daemon_extra` in `host_vars/nexus.yml`).
+Docker's own networks keep out of 172.18.0.0/16, where each network that needs
+static addresses gets a /24 of its own (`docker_daemon_extra` in
+`host_vars/nexus.yml`).
 
 **Rolling back one stack:**
 

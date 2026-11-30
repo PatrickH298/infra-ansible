@@ -5,9 +5,10 @@
 # would be public ones (none yet).
 stacks: []
 
-# Docker's own networks stay out of 172.18.0.0/16, which the stacks that need
-# static addresses use: the default bridge is 172.19.0.0/24, and every other
-# network Docker makes is a /24 from 172.20.0.0/14. Added to roles/docker's
+# Docker's own networks stay out of 172.18.0.0/16, where each network that
+# needs static addresses gets a /24 of its own: the default bridge is
+# 172.19.0.0/24, and every other network Docker makes is a /24 from
+# 172.20.0.0/14. Added to roles/docker's
 # daemon.json (live-restore, log rotation).
 docker_daemon_extra:
   bip: 172.19.0.1/24
