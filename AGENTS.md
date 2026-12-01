@@ -143,7 +143,7 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 grep -rhoE '\bvault_[a-z0-9_]+' inventory roles | sort -u | sed 's/$/: ci-placeholder/' > /tmp/vault.yml && ansible-playbook -i inventory playbooks/check.yml -e @/tmp/vault.yml
 ```
 
-- **The end-to-end test** (`tests/run.sh`, about 25 minutes) builds Debian 13
+- **The end-to-end test** (`tests/run.sh`, about 10 minutes in CI) builds Debian 13
   containers running systemd and Docker, plus a Borg server and a local
   registry, and drives them with `bin/infra-run`. It needs Docker.
   - `KEEP=1` leaves the containers running.

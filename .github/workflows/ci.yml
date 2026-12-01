@@ -66,9 +66,10 @@ jobs:
           grep -rhoE '\bvault_[a-z0-9_]+' inventory roles | sort -u | sed 's/$/: ci-placeholder/' > "$RUNNER_TEMP/vault.yml"
           ansible-playbook -i inventory playbooks/check.yml -e @"$RUNNER_TEMP/vault.yml"
 
+  # Runs alongside the lint job rather than after it: the jobs are
+  # independent, and waiting would add the lint job's time to every run.
   end-to-end:
     name: End-to-end (Debian 13 containers)
-    needs: lint
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:

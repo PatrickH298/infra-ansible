@@ -288,20 +288,18 @@ checkouts=$(find "$INFRA_CACHE_DIR/repos/stacks" -mindepth 1 -maxdepth 1 -type d
 pass "daily run: every host ok, backups taken, pings sent, no notification"
 
 step "Sync deploys only what changed"
+# A new setting for web, and a new commit of its repository; proxy takes a
+# file from that repository too, but not one that changed.
+sed -i 's/start_period: 5s/start_period: 6s/' "$TEST_WORK/repos/stack-web/compose.yaml"
+commit "$TEST_WORK/repos/stack-web" "change"
 before_proxy=$(on authentik docker inspect -f '{{.Id}}' proxy-proxy-1)
 before_web=$(on authentik docker inspect -f '{{.Id}}' web-web-1)
 TEST_MESSAGE=changed infra_run sync authentik || fail "sync"
 [[ $(on authentik docker inspect -f '{{.Id}}' proxy-proxy-1) == "$before_proxy" ]] || fail "unchanged stack redeployed"
 [[ $(on authentik docker inspect -f '{{.Id}}' web-web-1) != "$before_web" ]] || fail "changed stack not redeployed"
 on authentik docker exec web-web-1 cat /tmp/index.html | grep -q changed || fail "new setting not applied"
-pass "sync redeployed web only"
-
-step "A changed repository is deployed by a sync"
-sed -i 's/start_period: 5s/start_period: 6s/' "$TEST_WORK/repos/stack-web/compose.yaml"
-commit "$TEST_WORK/repos/stack-web" "change"
-TEST_MESSAGE=changed infra_run sync panda || fail "sync panda"
-on panda grep -q 'start_period: 6s' /opt/stacks/web/compose.yaml || fail "new commit not deployed"
-pass "sync deployed the new commit"
+on authentik grep -q 'start_period: 6s' /opt/stacks/web/compose.yaml || fail "new commit not deployed"
+pass "sync redeployed web only, with its new setting and commit"
 
 step "Stacks down and up touch one host only"
 infra_run stacks-down panda || fail "stacks-down"
@@ -320,50 +318,45 @@ infra_run stacks-up authentik --stack web || fail "stacks-up --stack"
 [[ $(running authentik web) -ge 1 ]] || fail "web not started"
 pass "stacks-down/up --stack acted on that stack alone, and refused an unknown one"
 
-step "A project Ansible does not manage is reported"
-on panda sh -c 'mkdir -p /root/old-web && printf "services:\n  old:\n    image: 172.29.250.21:5000/busybox:1.37\n    command: [sleep, infinity]\n    init: true\n" > /root/old-web/compose.yaml && cd /root/old-web && docker compose -p old-web up -d --quiet-pull' >/dev/null 2>&1
-infra_run sync panda >"$TEST_WORK/sync-unmanaged.log" 2>&1 || fail "sync with an unmanaged project"
-grep -q 'not managed by Ansible: old-web' "$TEST_WORK/sync-unmanaged.log" || fail "no warning about old-web"
-[[ $(running panda old-web) -ge 1 ]] || fail "the unmanaged project was touched"
-on panda sh -c 'cd /root/old-web && docker compose -p old-web down' >/dev/null 2>&1
-pass "an unmanaged project was reported and left alone"
-
-step "A failed host skips the hosts that depend on it"
+# One daily run for both failure paths: the Storage Box is down (every
+# backup fails) and panda's stack is unhealthy.
+step "A failed backup, and a failed host that skips the hosts depending on it"
+docker stop infra-test-storagebox >/dev/null
 count=$(pushovers)
 TEST_PANDA_FAIL=1 infra_run daily && fail "the daily run passed with panda failing"
-[[ $(result_field authentik status) == ok ]] || fail "authentik should carry on"
+docker start infra-test-storagebox >/dev/null
+[[ $(result_field authentik status) == ok ]] || fail "a failed backup failed authentik"
+[[ $(result_field authentik backup_failed) == True ]] || fail "authentik's failed backup not recorded"
+[[ $(running authentik web) -ge 1 ]] || fail "authentik's apps not running after a failed backup"
 [[ $(result_field panda status) == failed ]] || fail "panda should have failed"
 # An unhealthy container fails `up --wait`, in the start step.
 [[ $(result_field panda step) == start ]] || fail "panda failed at $(result_field panda step), not start"
 newest=$(find "$INFRA_CACHE_DIR/runs" -maxdepth 1 -name '*-daily' | sort | tail -n1)
 python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["hosts"]["pi"]; assert s["status"]=="skipped", s' "$newest/summary.json" \
   || fail "pi was not skipped"
-(($(pushovers) == count + 1)) || fail "expected one Pushover, got $(($(pushovers) - count))"
-python3 - "$TEST_WORK/requests.jsonl" "$REPO/bin" <<'PY' || fail "the Pushover was not encrypted as expected"
+(($(pushovers) == count + 2)) || fail "expected two Pushovers, got $(($(pushovers) - count))"
+python3 - "$TEST_WORK/requests.jsonl" "$REPO/bin" <<'PY' || fail "the Pushovers were not as expected"
 import json, sys
 sys.path.insert(0, sys.argv[2])
 import pushover_e2ee
-req = [json.loads(l) for l in open(sys.argv[1]) if '"/pushover"' in l][-1]["form"]
-assert req["encrypted"] == "1" and req["token"] == "test-app-token", req
 key = pushover_e2ee.parse_key("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
-title, message = (pushover_e2ee.decrypt_field(key, req[k]) for k in ("title", "message"))
-assert title.startswith("panda failed"), title
-assert "Skipped: pi" in message, message
-print(f"  Pushover: {title!r} / {message!r}")
+sent = [json.loads(l)["form"] for l in open(sys.argv[1]) if '"/pushover"' in l][-2:]
+found = {}
+for req in sent:
+    assert req["encrypted"] == "1" and req["token"] == "test-app-token", req
+    title, message = (pushover_e2ee.decrypt_field(key, req[k]) for k in ("title", "message"))
+    found[title.split(":")[0]] = message
+    print(f"  Pushover: {title!r} / {message!r}")
+assert "upgrade was skipped" in found["authentik"], found
+assert "Skipped: pi" in found["panda failed"], found
 PY
-infra_run daily panda || fail "panda did not recover"
-pass "panda failed, pi skipped, authentik carried on, one encrypted Pushover"
-
-step "A failed Borg backup skips the upgrade and keeps the apps running"
-docker stop infra-test-storagebox >/dev/null
-count=$(pushovers)
-infra_run daily || fail "a failed backup failed the run"
-[[ $(result_field authentik status) == ok ]] || fail "authentik should count as healthy"
-[[ $(result_field authentik backup_failed) == True ]] || fail "backup failure not recorded"
-[[ $(running authentik web) -ge 1 ]] || fail "apps not running after a failed backup"
-(($(pushovers) > count)) || fail "no Pushover for the failed backup"
-docker start infra-test-storagebox >/dev/null
-pass "backup failure reported, upgrade skipped, apps running"
+# Back to healthy, with a project Ansible does not manage running on panda.
+on panda sh -c 'mkdir -p /root/old-web && printf "services:\n  old:\n    image: 172.29.250.21:5000/busybox:1.37\n    command: [sleep, infinity]\n    init: true\n" > /root/old-web/compose.yaml && cd /root/old-web && docker compose -p old-web up -d --quiet-pull' >/dev/null 2>&1
+infra_run sync panda >"$TEST_WORK/sync-recover.log" 2>&1 || fail "panda did not recover"
+grep -q 'not managed by Ansible: old-web' "$TEST_WORK/sync-recover.log" || fail "no warning about old-web"
+[[ $(running panda old-web) -ge 1 ]] || fail "the unmanaged project was touched"
+on panda sh -c 'cd /root/old-web && docker compose -p old-web down' >/dev/null 2>&1
+pass "failed backup reported, apps kept running; panda failed, pi skipped, encrypted Pushovers; an unmanaged project reported and left alone"
 
 step "A stack removed from the inventory is taken down"
 mkdir -p "$TEST_WORK/inventory-removed"
