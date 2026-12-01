@@ -1,0 +1,25 @@
+# Panda's networks for its internal Traefik (traefik-internal): one per
+# application, shared by Traefik and that application alone. Placed beside
+# traefik-internal's compose.yaml as compose.override.yaml
+# (inventory/host_vars/panda.yml), and last in its COMPOSE_FILE.
+# traefik-internal's compose.override.example.yaml explains each setting.
+#
+# Traefik's stack creates these networks; each application declares its own
+# external, by the name given here, and names it in traefik.docker.network.
+# Never change a key once deployed, nor a network's settings while its
+# application runs: Compose would try to recreate the network, fail, and leave
+# Traefik down (traefik-internal's docs/deploying.md).
+#
+# No fixed subnets: no application here trusts Traefik's address.
+
+services:
+  traefik:
+    networks:
+      traefik-technitium: {}
+
+networks:
+  # Technitium's web console (panda-pub's technitium stack). No route out:
+  # Technitium reaches the internet through its own project's network.
+  traefik-technitium:
+    name: traefik-technitium
+    internal: true

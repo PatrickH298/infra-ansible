@@ -4,3 +4,27 @@ vault_borg_passphrase: replace-me
 # The private key of this host's Storage Box sub-account (ed25519): the
 # whole key file, as a block (vault_borg_ssh_key: |, then the file indented).
 vault_borg_ssh_key: replace-me
+# Panda's own Cloudflare token, for its internal Traefik's certificate:
+# Zone / Zone / Read and Zone / DNS / Edit on holderhub.net
+# (traefik-internal's secrets/README.md).
+vault_cloudflare_dns_token: replace-me
+# wol-relay's whole config.json, every token inline (panda-pub's
+# wol-relay/secrets/README.md).
+vault_wol_relay_config: |
+  {
+    "bind_host": "0.0.0.0",
+    "bind_port": 8098,
+    "targets": {
+      "desktop": {
+        "mac": "aa:bb:cc:dd:ee:01",
+        "broadcast_address": "10.30.10.255",
+        "source_address": "10.30.10.5"
+      }
+    },
+    "requesters": {
+      "home-assistant": {
+        "token": "replace-me",
+        "targets": "*"
+      }
+    }
+  }
