@@ -52,13 +52,16 @@ Every variable the vault must define, and where it is used:
 | `vault_healthchecks_run_started_url`, `vault_healthchecks_run_finished_url` | `group_vars/all/vault.yml` | The daily run's two healthchecks.io checks |
 | `vault_heartbeat_url` | each host's `vault.yml` | That host's 5-minute healthchecks.io check (roles/heartbeat) |
 | `vault_borg_passphrase`, `vault_borg_ssh_key` | each host's `vault.yml` | Its Borg repository and Storage Box sub-account (roles/borg) |
-| `vault_cloudflare_dns_token` | `authentik`, `bytebandit` | The ingress's certificates |
+| `vault_cloudflare_dns_token` | `authentik`, `bytebandit`, `panda` | The ingress's certificates; each host its own token |
+| `vault_wol_relay_config` | `panda` | wol-relay's whole `config.json`, tokens inline (panda-pub's `wol-relay/secrets/README.md`) |
 | `vault_authentik_env` | `authentik` | `/srv/secrets/authentik.env`, whole |
 | `vault_ipvalet_postgres_password`, `vault_ipvalet_sso_web_api_key`, `vault_ipvalet_sso_web_oidc_client_secret`, `vault_ipvalet_outpost_token` | `bytebandit` | ip-valet's secrets; the database URL is built from the password |
 
 Copy existing secrets **exactly** from the VMs' data disks. `POSTGRES_PASSWORD`
 and the ip-valet database password must keep matching the databases, and
-authentik's secret key keeps sessions valid.
+authentik's secret key keeps sessions valid. `vault_wol_relay_config` is
+Panda's current `config.json`, with any `token_file` or `token_env` requester
+changed to an inline `token`, so requesters keep the tokens they have.
 
 ## Root's password
 

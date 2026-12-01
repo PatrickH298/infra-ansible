@@ -3,8 +3,72 @@
 # router.
 
 # Panda's stacks, as in authentik.yml (roles/stacks/README.md explains every
-# key). Started in this order and stopped in reverse.
-stacks: []
+# key). Started in this order and stopped in reverse. Each keeps the Compose
+# project name it ran under by hand, so its named volumes carry over.
+#
+# Two uids are reserved for stacks here, used by no account and no other
+# container: 24180 for Traefik (it owns the certificate's key and the
+# Cloudflare token) and 24181 for wol-relay (it owns the requesters' tokens).
+stacks:
+  # The internal ingress, first: it creates the networks the stacks after it
+  # join (files/panda/traefik/compose.override.yaml). traefik-internal's
+  # docs/deploying.md explains this entry.
+  - name: traefik
+    repo: https://github.com/PatrickH298/traefik-internal
+    ref: main
+    wait_timeout: 300
+    # traefik-internal's .env.example explains every setting.
+    env: |
+      COMPOSE_FILE=compose.yaml:compose.override.yaml
+      ACME_DNS_DOMAIN=holderhub.net
+    files:
+      # The networks Traefik shares with Panda's applications.
+      - path: compose.override.yaml
+        src: files/panda/traefik/compose.override.yaml
+      - path: secrets/cf_dns_api_token
+        link: /srv/secrets/traefik/cf_dns_api_token
+    host_dirs:
+      - path: /srv/secrets
+        mode: "0700"
+      - path: /srv/secrets/traefik
+        mode: "0700"
+    secrets:
+      # Cloudflare token for Panda only: Zone / Zone / Read and
+      # Zone / DNS / Edit on holderhub.net (traefik-internal's
+      # secrets/README.md).
+      - path: /srv/secrets/traefik/cf_dns_api_token
+        owner: 24180
+        group: 24180
+        content: "{{ vault_cloudflare_dns_token }}"
+
+  # Panda's own stacks, one directory each in panda-pub, whose README.md
+  # explains them.
+  - name: technitium
+    repo: https://github.com/PatrickH298/panda-pub
+    ref: main
+    path: technitium
+    # Its volumes, technitium_config and technitium_logs, hold the DNS
+    # configuration: the stack must keep this name.
+    wait_timeout: 300
+
+  - name: wol-relay
+    repo: https://github.com/PatrickH298/panda-pub
+    ref: main
+    path: wol-relay
+    files:
+      - path: secrets/config.json
+        link: /srv/secrets/wol-relay/config.json
+    host_dirs:
+      - path: /srv/secrets/wol-relay
+        mode: "0700"
+    secrets:
+      # wol-relay's whole configuration: targets, requesters and their
+      # tokens inline (panda-pub's wol-relay/secrets/README.md). Readable by
+      # the relay's uid alone.
+      - path: /srv/secrets/wol-relay/config.json
+        owner: 24181
+        group: 24181
+        content: "{{ vault_wol_relay_config }}"
 
 # Apps stopped: every Docker volume, and the home directories.
 borg_paths:

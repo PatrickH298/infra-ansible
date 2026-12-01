@@ -10,8 +10,10 @@ the machines at home (Panda, Nexus and Pi). Pi runs it:
 
 Terraform in [cloud-infra](https://github.com/PatrickH298/cloud-infra) creates
 the cloud resources. The compose repositories (traefik-crowdsec,
-authentik-server, ipvalet-personal-deployment and the rest) stay the source of
-truth for what each stack runs.
+authentik-server, ipvalet-personal-deployment, traefik-internal, panda-pub and
+the rest) stay the source of truth for what each stack runs. A repository holds
+one stack, or several in a directory each (panda-pub: Panda's Technitium and
+wol-relay).
 
 This repository is public. Secrets and Nexus's private stacks live in
 **infra-private**, on Forgejo on Nexus ([its layout](examples/infra-private/README.md)).
