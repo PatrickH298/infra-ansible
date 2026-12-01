@@ -2,21 +2,24 @@
 borg_repo: ssh://u123456-sub4@u123456.your-storagebox.de:23/./borg
 
 # Nexus's private stacks, as stacks in infra-ansible (roles/stacks/README.md
-# there explains every key). Repositories on Forgejo: Pi fetches them with
-# the token in its ~/.git-credentials.
+# there explains every key). They start after infra-ansible's stacks for
+# Nexus (Traefik and nexus-pub's). Repositories on Forgejo: Pi fetches them
+# with the token in its ~/.git-credentials. Behind Traefik, a stack's network
+# goes in files/nexus/traefik/compose.private.yaml.
 private_stacks: []
-#  - name: immich
-#    repo: https://forgejo.holderhub.net/<owner>/immich
+#  - name: example
+#    repo: https://forgejo.holderhub.net/<owner>/example
 #    ref: main
 #    # Its own dataset: created if missing, used as it is if it exists.
 #    datasets:
-#      - name: nvmepool/encrypted-parent/docker-volumes/immich
-#        dirs: [postgress, cache]
+#      - name: nvmepool/encrypted-parent/docker-volumes/example
+#        dirs: [data]
 #    # Created by hand, shared with other stacks: must exist.
 #    shared_datasets:
 #      - name: hddpool/encrypted-parent/group-replicated
-#        dirs: [immich]
+#        dirs: [example]
 #    secrets:
-#      - path: /mnt/nvmepool/encrypted-parent/docker-volumes/immich/immich.env
+#      - path: /srv/secrets/example.env
 #        mode: "0600"
-#        content: "{{ vault_immich_env }}"
+#        content: |
+#          EXAMPLE_PASSWORD={{ vault_example_password }}

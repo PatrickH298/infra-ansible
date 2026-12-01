@@ -10,10 +10,10 @@ the machines at home (Panda, Nexus and Pi). Pi runs it:
 
 Terraform in [cloud-infra](https://github.com/PatrickH298/cloud-infra) creates
 the cloud resources. The compose repositories (traefik-crowdsec,
-authentik-server, ipvalet-personal-deployment, traefik-internal, panda-pub and
-the rest) stay the source of truth for what each stack runs. A repository holds
-one stack, or several in a directory each (panda-pub: Panda's Technitium and
-wol-relay).
+authentik-server, ipvalet-personal-deployment, traefik-internal, panda-pub,
+nexus-pub and the rest) stay the source of truth for what each stack runs. A
+repository holds one stack, or several in a directory each (panda-pub: Panda's
+Technitium and wol-relay; nexus-pub: Nexus's public stacks).
 
 This repository is public. Secrets and Nexus's private stacks live in
 **infra-private**, on Forgejo on Nexus ([its layout](examples/infra-private/README.md)).
@@ -283,7 +283,12 @@ once every name in the inventory matches the datasets on Nexus.
 
 Docker's own networks keep out of 172.18.0.0/16, where each network that needs
 static addresses gets a /24 of its own (`docker_daemon_extra` in
-`host_vars/nexus.yml`).
+`host_vars/nexus.yml`). 172.18.200.0 to 172.18.250.255 is nexus-pub's; the
+private stacks take theirs from the rest.
+
+Traefik's networks on Nexus come from two files: nexus-pub's applications in
+`files/nexus/traefik/compose.override.yaml` here, the private stacks' in
+infra-private's `files/nexus/traefik/compose.private.yaml`.
 
 **Rolling back one stack:**
 
