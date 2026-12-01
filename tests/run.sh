@@ -130,11 +130,15 @@ docker build -q -t infra-test-storagebox -f "$TEST_WORK/images/storagebox.Docker
 
 cgroup=(-v /sys/fs/cgroup:/sys/fs/cgroup:rw)
 [[ $(stat -fc %T /sys/fs/cgroup) == cgroup2fs ]] && cgroup+=(--cgroupns=host)
+# A container sees the machine's swap list. When the machine's swap file is
+# /swapfile too (some CI runners), mkswap refuses the cloud hosts' new one as
+# "mounted". Each host gets an empty list, as a fresh VM has.
+printf 'Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n' >"$TEST_WORK/swaps"
 for h in "${HOSTS[@]}"; do
   docker rm -f "infra-test-$h" >/dev/null 2>&1 || true
   docker run -d --name "infra-test-$h" --hostname "$h-image" --network "$NET" --ip "${IP[$h]}" \
     --privileged "${cgroup[@]}" --tmpfs /run --tmpfs /run/lock -v /var/lib/docker -v /var/lib/containerd \
-    infra-test-host >/dev/null
+    -v "$TEST_WORK/swaps:/proc/swaps:ro" infra-test-host >/dev/null
 done
 docker rm -f infra-test-storagebox >/dev/null 2>&1 || true
 docker run -d --name infra-test-storagebox --network "$NET" --ip "${IP[storagebox]}" infra-test-storagebox >/dev/null
