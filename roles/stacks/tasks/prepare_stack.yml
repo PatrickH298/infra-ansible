@@ -48,7 +48,7 @@
         # stack + src: src is in that other stack's directory (its path).
         src: >-
           {%- if item.private_src is defined -%}
-          {{ infra_private_dir }}/{{ item.private_src }}
+          {{ infra_ansible_private_dir }}/{{ item.private_src }}
           {%- elif item.stack is defined -%}
           {%- set other = stacks_all | selectattr('name', 'eq', item.stack) | first -%}
           {{ stacks_repos_dir }}/{{ other | stack_checkout }}{{ ('/' ~ other.path) if other.path is defined else '' }}/{{ item.src }}

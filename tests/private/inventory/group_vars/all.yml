@@ -1,4 +1,4 @@
-# The test's stand-in for infra-private's vault: test values only.
+# The test's stand-in for infra-ansible-private's vault: test values only.
 # TEST_TOKEN changes it for one run (tests/run.sh, "A changed secret").
 vault_web_token: "{{ lookup('ansible.builtin.env', 'TEST_TOKEN') | default('test-token', true) }}"
 vault_heartbeat_url: unused

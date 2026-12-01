@@ -21,9 +21,9 @@
   infra-run status                  how the last runs went
   infra-run notify-test             send a test notification and pings
 
-Every command first brings infra-ansible and infra-private up to date (git
-pull --ff-only; on failure it carries on with the checkout it has), installs
-the pinned Ansible and collections when they changed, and fetches the
+Every command first brings infra-ansible and infra-ansible-private up to date
+(git pull --ff-only; on failure it carries on with the checkout it has),
+installs the pinned Ansible and collections when they changed, and fetches the
 repositories the playbooks send to hosts.
 
 Only the daily run notifies: Pushover (end-to-end encrypted) for what needs
@@ -54,7 +54,8 @@ import pushover_e2ee  # noqa: E402
 HOME = Path.home()
 # INFRA_INVENTORY replaces this repository's inventory (the tests use their own).
 INVENTORY = Path(os.environ.get("INFRA_INVENTORY", REPO / "inventory"))
-PRIVATE = Path(os.environ.get("INFRA_PRIVATE_DIR", REPO.parent / "infra-private"))
+PRIVATE = Path(os.environ.get("INFRA_ANSIBLE_PRIVATE_DIR",
+                               REPO.parent / "infra-ansible-private"))
 CACHE = Path(os.environ.get("INFRA_CACHE_DIR", HOME / ".cache/infra"))
 CONFIG = Path(os.environ.get("INFRA_CONFIG_DIR", HOME / ".config/infra"))
 VENV = CACHE / "venv"
@@ -307,7 +308,7 @@ def ansible_env():
         "ANSIBLE_CONFIG": str(REPO / "ansible.cfg"),
         "ANSIBLE_COLLECTIONS_PATH": str(COLLECTIONS),
         "INFRA_CACHE_DIR": str(CACHE),
-        "INFRA_PRIVATE_DIR": str(PRIVATE),
+        "INFRA_ANSIBLE_PRIVATE_DIR": str(PRIVATE),
         "ANSIBLE_FORCE_COLOR": "0" if UNDER_SYSTEMD else os.environ.get("ANSIBLE_FORCE_COLOR", "1"),
     }
     if VAULT_KEY.exists():
