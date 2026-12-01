@@ -1,6 +1,6 @@
-# infra-private (example layout)
+# infra-ansible-private (example layout)
 
-infra-private lives on Forgejo on Nexus and is private. It holds what
+infra-ansible-private lives on Forgejo on Nexus and is private. It holds what
 infra-ansible, which is public, must not: the Ansible Vault and Nexus's
 private stacks. This directory shows its layout with placeholder values and
 no secrets. Copy it to start the repository.
@@ -19,7 +19,7 @@ files/                            files for private stacks (private_src)
 ```
 
 Pi runs every playbook with both inventories (`-i infra-ansible/inventory -i
-infra-private/inventory`), so variables here apply to the same hosts.
+infra-ansible-private/inventory`), so variables here apply to the same hosts.
 Ansible does not merge a variable defined in both repositories. That is why
 the public stack list is `stacks` and the private one is `private_stacks`.
 

@@ -206,7 +206,7 @@ for h in panda pi; do ssh-keyscan -T 5 "${IP[$h]}" >>"$TEST_WORK/known_hosts" 2>
 # --- this machine as Pi ----------------------------------------------------------------
 
 export INFRA_INVENTORY=$REPO/tests/inventory
-export INFRA_PRIVATE_DIR=$REPO/tests/private
+export INFRA_ANSIBLE_PRIVATE_DIR=$REPO/tests/private
 export INFRA_CACHE_DIR=$TEST_WORK/pi/cache
 export INFRA_CONFIG_DIR=$TEST_WORK/pi/config
 export INFRA_KNOWN_HOSTS=$TEST_WORK/known_hosts

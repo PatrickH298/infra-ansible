@@ -16,8 +16,9 @@ repository holds one stack, or several in a directory each (panda-pub: Panda's
 Technitium and wol-relay; nexus-pub: Nexus's public stacks).
 
 This repository is public. Secrets and Nexus's private stacks live in
-**infra-private**, on Forgejo on Nexus ([its layout](examples/infra-private/README.md)).
-IP addresses are fine here.
+**infra-ansible-private**, on Forgejo on Nexus
+([its layout](examples/infra-ansible-private/README.md)). IP addresses are fine
+here.
 
 ## Contents
 
@@ -47,7 +48,7 @@ IP addresses are fine here.
 | `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
 | `bootstrap/first-login.sh` | Creates the `admin` and `ansible` users on a host Ansible does not manage yet |
 | `files/` | Public files placed into stacks (ip-valet's client CA certificate) |
-| `examples/infra-private/` | infra-private's layout, without secrets |
+| `examples/infra-ansible-private/` | infra-ansible-private's layout, without secrets |
 | `docs/firewall.md` | The connections the network must allow |
 | `tests/` | Unit tests, and an end-to-end test in Debian 13 containers |
 
@@ -97,7 +98,7 @@ the keys in its own `~/.ssh/authorized_keys`.
 
 Root can never log in over SSH. Its password, for the console, is
 `vault_root_password_hash` from the vault, the same on every host
-([examples/infra-private](examples/infra-private/README.md#roots-password)).
+([examples/infra-ansible-private](examples/infra-ansible-private/README.md#roots-password)).
 Without one, root's password is locked on the cloud VMs and left as it is at
 home.
 
@@ -120,11 +121,12 @@ infra-run status               # how the last runs went
 infra-run notify-test          # a test Pushover and healthchecks.io pings
 ```
 
-Every command first updates Pi's checkouts of infra-ansible and infra-private
-(`git pull --ff-only`). If that fails, it carries on with the checkouts it has.
-It installs the pinned Ansible and collections when `requirements.txt` or
-`requirements.yml` changed, and checks the inventory (`playbooks/check.yml`).
-Then it fetches the stack repositories and ssh-pubkeys (`playbooks/fetch.yml`).
+Every command first updates Pi's checkouts of infra-ansible and
+infra-ansible-private (`git pull --ff-only`). If that fails, it carries on with
+the checkouts it has. It installs the pinned Ansible and collections when
+`requirements.txt` or `requirements.yml` changed, and checks the inventory
+(`playbooks/check.yml`). Then it fetches the stack repositories and ssh-pubkeys
+(`playbooks/fetch.yml`).
 
 Every playbook acts on exactly one host: `-e target=<host>`, which infra-run
 passes. A group, a pattern or no target is refused, so a run never stops
@@ -226,10 +228,11 @@ Each run's per-host results are in `~/.cache/infra/runs/` (`infra-run status`).
 
 ## Secrets
 
-Secrets live in an Ansible Vault in infra-private, encrypted with a random key
-file on Pi (`~/.config/infra/vault-key`). Ansible writes them where the stacks
-expect them (each stack's `secrets`), with the owners and modes the stack
-READMEs give, in `no_log` tasks. [examples/infra-private](examples/infra-private/README.md)
+Secrets live in an Ansible Vault in infra-ansible-private, encrypted with a
+random key file on Pi (`~/.config/infra/vault-key`). Ansible writes them where
+the stacks expect them (each stack's `secrets`), with the owners and modes the
+stack READMEs give, in `no_log` tasks.
+[examples/infra-ansible-private](examples/infra-ansible-private/README.md)
 lists every vault variable.
 
 Two things cannot be in the vault, because Pi needs them to open it: the vault
@@ -288,7 +291,7 @@ private stacks take theirs from the rest.
 
 Traefik's networks on Nexus come from two files: nexus-pub's applications in
 `files/nexus/traefik/compose.override.yaml` here, the private stacks' in
-infra-private's `files/nexus/traefik/compose.private.yaml`.
+infra-ansible-private's `files/nexus/traefik/compose.private.yaml`.
 
 **Rolling back one stack:**
 
@@ -348,10 +351,10 @@ its timer and its notification settings. Layout, in `/home/ansible`:
 
 | Path | What | Where it comes from |
 | --- | --- | --- |
-| `infra-ansible/`, `infra-private/` | The two checkouts | Cloned once by hand |
+| `infra-ansible/`, `infra-ansible-private/` | The two checkouts | Cloned once by hand |
 | `.ssh/id_ed25519` | Pi's Ansible key; the public half is in ssh-pubkeys `automation/` | Made once by hand |
 | `.config/infra/vault-key` | The vault key | Made once by hand; offline copy |
-| `.git-credentials` | Pi's Forgejo token, for infra-private and the private stacks | Made once by hand; offline copy |
+| `.git-credentials` | Pi's Forgejo token, for infra-ansible-private and the private stacks | Made once by hand; offline copy |
 | `.config/infra/notify.json` | Pushover and healthchecks.io settings | roles/control, from the vault |
 | `.cache/infra/` | venv, collections, stack checkouts, staged stacks, run results | infra-run |
 
@@ -389,7 +392,7 @@ Pi resolves Forgejo through Technitium. So first, point Pi's DNS at Panda,
 IPv6, which would not know Forgejo's name. Then:
 
 ```bash
-git config --global credential.helper store && git clone https://forgejo.holderhub.net/<owner>/infra-private ~/infra-private
+git config --global credential.helper store && git clone https://forgejo.holderhub.net/<owner>/infra-ansible-private ~/infra-ansible-private
 ```
 
 The clone asks for the Forgejo user and token once and stores them in
@@ -416,7 +419,7 @@ Panda and Nexus are taken over in place:
    ```
 
 3. Fill in the host's address in `inventory/hosts.yml`, its stacks in
-   `host_vars/` (Nexus's in infra-private), and its vault entries.
+   `host_vars/` (Nexus's in infra-ansible-private), and its vault entries.
 4. See what the daily run would change, and read the diff (Docker's settings,
    sshd, users, sanoid on Nexus):
 
