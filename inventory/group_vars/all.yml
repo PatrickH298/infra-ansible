@@ -4,7 +4,7 @@
 # set what differs per host.
 #
 # Secrets are never here: a value written {{ vault_... }} comes from the vault
-# in infra-ansible-private (examples/infra-ansible-private/ shows its layout).
+# in infra-private (examples/infra-private/ shows its layout).
 
 # The daily run maintains hosts one after another in this order. A host that
 # fails skips the hosts that depend on it; the others carry on. infra-run reads

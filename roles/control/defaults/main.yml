@@ -1,6 +1,6 @@
 # Pi, the control node: infra-run, its daily timer and its notification
-# settings. The checkouts of infra-ansible and infra-ansible-private, the vault
-# key, Pi's SSH key and its Forgejo token are put in place by hand once
+# settings. The checkouts of infra-ansible and infra-private, the vault key,
+# Pi's SSH key and its Forgejo token are put in place by hand once
 # (README.md, "Setting up Pi"); this role keeps the rest.
 control_user: ansible
 control_home: /home/ansible

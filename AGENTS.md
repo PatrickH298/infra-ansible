@@ -18,8 +18,8 @@ America/New_York and by hand:
 
 Related repositories:
 - **cloud-infra**: Terraform, and the minimal `user_data`.
-- **infra-ansible-private**: on Forgejo on Nexus. Holds the vault and Nexus's
-  `private_stacks`; `examples/infra-ansible-private/` shows its layout.
+- **infra-private**: on Forgejo on Nexus. Holds the vault and Nexus's
+  `private_stacks`; `examples/infra-private/` shows its layout.
 - **ssh-pubkeys**: login keys.
 - **The stack repositories**: one compose project each, or several in a
   directory each (panda-pub, nexus-pub).
@@ -27,9 +27,9 @@ Related repositories:
 ## Rules that protect the hosts
 
 - **This repository is public.** Never commit a secret: no tokens, passwords,
-  password hashes, private keys, or values from infra-ansible-private. Secrets
-  are `vault_*` variables, defined only in infra-ansible-private's vault. IP
-  addresses and hostnames are fine.
+  password hashes, private keys, or values from infra-private. Secrets are
+  `vault_*` variables, defined only in infra-private's vault. IP addresses and
+  hostnames are fine.
 - **Secrets stay out of output.** A task that handles a secret has
   `no_log: true` and `diff: false`. A failed loop prints its whole item, so
   loop over stack names, never over stack entries (which hold secrets). The
@@ -107,7 +107,7 @@ Related repositories:
   its own /24 from `172.18.0.0/16`: 172.18.200.0 to 172.18.250.255 for
   nexus-pub, the rest for the private stacks. Traefik's networks for
   nexus-pub are `files/nexus/traefik/compose.override.yaml`; the private
-  stacks' are in infra-ansible-private, so this repository never names them.
+  stacks' are in infra-private, so this repository never names them.
 - **Nexus datasets:**
   - each stack's state lives on its own datasets under
     `nvmepool/encrypted-parent/docker-volumes/<stack>`;

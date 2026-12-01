@@ -1,7 +1,7 @@
 # Each host backs up to its own Borg repository on the Hetzner Storage Box,
 # through its own sub-account and SSH key, and keeps its last 30 archives.
 #
-# From infra-ansible-private: borg_repo (for example
+# From infra-private: borg_repo (for example
 # ssh://u123456-sub1@u123456.your-storagebox.de:23/./borg), borg_known_hosts
 # (the Storage Box's host keys, as known_hosts lines), and in the vault
 # vault_borg_passphrase and vault_borg_ssh_key.

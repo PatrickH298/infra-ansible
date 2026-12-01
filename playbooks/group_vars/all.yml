@@ -6,14 +6,12 @@ ansible_python_interpreter: /usr/bin/python3
 
 # --- The control node (Pi) -------------------------------------------------------
 # Where Pi keeps its checkouts. infra-run sets INFRA_CACHE_DIR and
-# INFRA_ANSIBLE_PRIVATE_DIR; the defaults are Pi's layout (README.md, "Pi").
+# INFRA_PRIVATE_DIR; the defaults are Pi's layout (README.md, "Pi").
 control_user: ansible
 control_home: /home/ansible
 infra_repo_dir: "{{ playbook_dir | dirname }}"
 infra_cache_dir: "{{ lookup('ansible.builtin.env', 'INFRA_CACHE_DIR') | default(control_home ~ '/.cache/infra', true) }}"
-infra_ansible_private_dir: >-
-  {{ lookup('ansible.builtin.env', 'INFRA_ANSIBLE_PRIVATE_DIR')
-     | default(infra_repo_dir | dirname ~ '/infra-ansible-private', true) }}
+infra_private_dir: "{{ lookup('ansible.builtin.env', 'INFRA_PRIVATE_DIR') | default(infra_repo_dir | dirname ~ '/infra-private', true) }}"
 
 # Pi's checkout of ssh-pubkeys (playbooks/fetch.yml fetches it).
 ssh_pubkeys_dir: "{{ infra_cache_dir }}/repos/ssh-pubkeys"

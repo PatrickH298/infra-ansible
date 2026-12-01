@@ -1,6 +1,6 @@
 # The Docker Compose stacks of a host: roles/stacks/README.md explains the
 # keys of each entry. stacks is set in this repository's host_vars,
-# private_stacks in infra-ansible-private's; both run, stacks first.
+# private_stacks in infra-private's; both run, stacks first.
 stacks: []
 private_stacks: []
 

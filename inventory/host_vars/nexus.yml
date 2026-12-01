@@ -1,6 +1,6 @@
 # Nexus: the internal Traefik, nexus-pub's public stacks, and the private
-# stacks (private_stacks in infra-ansible-private, which start after these).
-# Debian 13 on bare metal, encrypted ZFS on root.
+# stacks (private_stacks in infra-private, which start after these). Debian 13
+# on bare metal, encrypted ZFS on root.
 #
 # Each stack keeps the Compose project name it ran under by hand, and binds
 # its named volumes into its own datasets (listed as they are named on
@@ -30,8 +30,7 @@ stacks:
       AUTHENTIK_OUTPOST_URL=http://authentik-proxy-outpost:9000
     files:
       # The networks Traefik shares with each application, in two files:
-      # nexus-pub's applications here, the private stacks' in
-      # infra-ansible-private.
+      # nexus-pub's applications here, the private stacks' in infra-private.
       - path: compose.override.yaml
         src: files/nexus/traefik/compose.override.yaml
       - path: compose.private.yaml
