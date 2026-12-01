@@ -1,8 +1,8 @@
 # roles/stacks
 
 Deploys a host's Docker Compose stacks: `stacks` from this repository's
-`inventory/host_vars/<host>.yml`, then `private_stacks` from
-infra-ansible-private's. They start in list order and stop in reverse.
+`inventory/host_vars/<host>.yml`, then `private_stacks` from infra-private's.
+They start in list order and stop in reverse.
 
 Each stack runs from `/opt/stacks/<name>` as Compose project `<name>`. The
 project name sets the names of named volumes (`<name>_<volume>`), so renaming
@@ -76,7 +76,7 @@ stacks:
       - path: traefik/client-ca/ipvalet.pem
         src: files/bytebandit/ipvalet-client-ca.pem        # in infra-ansible
       - path: config/app.conf
-        private_src: files/nexus/app.conf                  # in infra-ansible-private
+        private_src: files/nexus/app.conf                  # in infra-private
       - path: compose.override.yaml
         stack: ip-valet                                    # from another stack's directory
         src: ingress/compose.override.yaml                 # (relative to its path)

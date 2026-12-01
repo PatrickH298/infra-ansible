@@ -26,7 +26,7 @@ addresses are not static and are not used between them.
 | Pi | Authentik, Bytebandit | TCP 22 | Ansible over SSH, every run |
 | Pi | Panda | UDP and TCP 53 | Pi's DNS (it finds Forgejo there), and Panda's health check |
 | Nexus | Panda | UDP and TCP 53 | Nexus's DNS. Same subnet (10.10.10.0/24): only if the firewall filters inside it |
-| Pi | Nexus | TCP 443 | Forgejo: infra-ansible-private and Nexus's stack repositories (or Forgejo's own port, if no proxy serves it on 443) |
+| Pi | Nexus | TCP 443 | Forgejo: infra-private and Nexus's stack repositories (or Forgejo's own port, if no proxy serves it on 443) |
 | Pi | Internet | TCP 443 | GitHub (this repository, ssh-pubkeys, stack repositories), PyPI and Ansible Galaxy (Ansible itself), Pushover, healthchecks.io |
 | Pi, Panda, Nexus | Internet | TCP 23 | Borg, to each host's Storage Box sub-account |
 | Pi, Panda, Nexus | Internet | TCP 80 and 443 | Package updates (Debian, Docker, Raspberry Pi OS), container images, the healthchecks.io heartbeat; on Panda and Nexus, also Traefik's certificate (Let's Encrypt, and Cloudflare's API for DNS-01); on Nexus, the services its stacks use (below) |
@@ -49,8 +49,7 @@ inventory).
 ## Nexus's services
 
 What Nexus's public stacks serve and use (traefik-internal and nexus-pub, in
-Nexus's inventory). The private stacks' connections are in
-infra-ansible-private.
+Nexus's inventory). The private stacks' connections are in infra-private.
 
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
