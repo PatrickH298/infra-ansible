@@ -10,10 +10,12 @@ a stack gives it new, empty volumes.
 
 ## How a stack gets to the host
 
-1. **Fetch** (`playbooks/fetch.yml`, on Pi): the stack's repository at its ref,
-   into `~/.cache/infra/repos/<host>/<name>`. If a fetch fails, the last
-   checkout is used.
-2. **Stage** (`prepare.yml`): Pi copies the checkout without `.git`, places the
+1. **Fetch** (`fetch.yml`, run by `playbooks/fetch.yml` on Pi): each
+   repository at its ref, once however many stacks or hosts use it, into
+   `~/.cache/infra/repos/stacks/<repository>@<ref>-<hash>`. If a fetch fails,
+   the last checkout is used.
+2. **Stage** (`prepare.yml`): Pi copies the stack's directory in that checkout
+   (`path`, or the whole repository) without `.git`, places the
    `files` listed below and writes `.env`. Then it sends every stack of the
    host to `/opt/stacks/.next/` there with rsync, deleting what is no longer
    staged. On the host, the stacks' datasets are checked and the missing ones
@@ -48,6 +50,10 @@ stacks:
   - name: ingress            # Compose project name and directory name
     repo: https://github.com/PatrickH298/traefik-crowdsec   # https://, ssh:// or file:///
     ref: main                # branch or tag (default main)
+    # The stack's directory in its repository, where its compose file is
+    # (default: the repository's root). For a repository that holds several
+    # stacks, one directory each, such as nexus-stacks/immich.
+    path: immich
     wait_timeout: 600        # seconds `up --wait` may take (default 600)
 
     # .env in the stack directory. DOCKER_GID (this host's docker group) is
@@ -62,8 +68,8 @@ stacks:
       - path: config/app.conf
         private_src: files/nexus/app.conf                  # in infra-private
       - path: compose.override.yaml
-        stack: ip-valet                                    # from another stack's checkout
-        src: ingress/compose.override.yaml
+        stack: ip-valet                                    # from another stack's directory
+        src: ingress/compose.override.yaml                 # (relative to its path)
       - path: secrets/cf_dns_api_token
         link: /srv/secrets/ingress/cf_dns_api_token        # a symlink to a host file
 

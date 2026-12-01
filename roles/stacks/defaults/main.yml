@@ -21,9 +21,9 @@ stacks_health_delay: 10
 # get an answer. [{name: deb.debian.org, type: A}]
 stacks_health_dns_queries: []
 
-# On Pi: the checkouts (playbooks/fetch.yml) and the staged trees sent to the
-# host.
-stacks_repos_dir: "{{ infra_cache_dir }}/repos/{{ inventory_hostname }}"
+# On Pi: the checkouts, one per repository and ref (playbooks/fetch.yml), and
+# the staged trees sent to the host.
+stacks_repos_dir: "{{ infra_cache_dir }}/repos/stacks"
 stacks_stage_dir: "{{ infra_cache_dir }}/stage/{{ inventory_hostname }}"
 
 # Both lists together, templated only when used: secrets inside them stay in

@@ -50,7 +50,9 @@ IP addresses are fine here.
 | `tests/` | Unit tests, and an end-to-end test in Debian 13 containers |
 
 Each role's `defaults/main.yml` lists and explains its settings.
-[roles/stacks/README.md](roles/stacks/README.md) describes a stack's keys.
+[roles/stacks/README.md](roles/stacks/README.md) describes a stack's keys. A
+repository can hold one stack at its root, or several, one directory each
+(`path`).
 
 ## Hosts
 

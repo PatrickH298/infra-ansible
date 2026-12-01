@@ -63,10 +63,14 @@ mkdir -p "$TEST_WORK/repos/ssh-pubkeys"/{current-workstations,automation}
 cp "$TEST_WORK/keys/workstation.pub" "$TEST_WORK/repos/ssh-pubkeys/current-workstations/id_workstation.pub"
 cp "$TEST_WORK/keys/pi.pub" "$TEST_WORK/repos/ssh-pubkeys/automation/pi-ansible.pub"
 new_repo "$TEST_WORK/repos/ssh-pubkeys" "keys"
-for s in web proxy; do
-  cp -r "$REPO/tests/fixtures/stack-$s" "$TEST_WORK/repos/stack-$s"
-  new_repo "$TEST_WORK/repos/stack-$s" "stack $s"
-done
+cp -r "$REPO/tests/fixtures/stack-web" "$TEST_WORK/repos/stack-web"
+new_repo "$TEST_WORK/repos/stack-web" "stack web"
+# A repository holding several stacks, one directory each: proxy is deployed
+# from its proxy/ directory (path).
+mkdir -p "$TEST_WORK/repos/stack-group"
+cp -r "$REPO/tests/fixtures/stack-proxy" "$TEST_WORK/repos/stack-group/proxy"
+echo "Stacks, one directory each." >"$TEST_WORK/repos/stack-group/README.md"
+new_repo "$TEST_WORK/repos/stack-group" "stack group"
 
 # --- helpers: an HTTP sink for pings and Pushover, and the proxy -------------------
 
@@ -226,6 +230,8 @@ infra_run setup authentik || fail "setup authentik"
 [[ $(running authentik proxy) -ge 1 && $(running authentik web) -ge 1 ]] || fail "stacks not running after setup"
 on authentik test -f /opt/stacks/proxy/config/placed.txt || fail "file from infra-ansible not placed"
 on authentik grep -q EXTRA /opt/stacks/proxy/compose.extra.yaml || fail "file from another stack not placed"
+on authentik test -f /opt/stacks/proxy/compose.yaml || fail "the stack's directory (path) was not deployed"
+on authentik test -e /opt/stacks/proxy/README.md && fail "the rest of the repository was deployed with the stack"
 [[ $(on authentik cat /srv/secrets/web/token) == test-token ]] || fail "secret not written"
 [[ $(on authentik stat -c %a /srv/secrets/web/token) == 400 ]] || fail "secret mode"
 on authentik grep -q '^AllowUsers admin ansible debian$' /etc/ssh/sshd_config.d/00-ansible.conf || fail "sshd: AllowUsers"
@@ -276,6 +282,9 @@ on pi systemctl is-enabled -q infra-daily.timer || fail "pi: daily timer"
 [[ $(on pi stat -c %a /home/ansible/.config/infra/notify.json) == 600 ]] || fail "pi: notify.json mode"
 on pi systemctl cat infra-daily.timer | grep -q 'OnCalendar=\*-\*-\* 05:00:00 America/New_York' || fail "pi: timer schedule"
 (($(pushovers) == 0)) || fail "a healthy run sent a Pushover"
+# stack-web serves authentik and panda: fetched once. Plus stack-group.
+checkouts=$(find "$INFRA_CACHE_DIR/repos/stacks" -mindepth 1 -maxdepth 1 -type d | wc -l)
+((checkouts == 2)) || fail "expected 2 checkouts, one per repository, found $checkouts"
 pass "daily run: every host ok, backups taken, pings sent, no notification"
 
 step "Sync deploys only what changed"

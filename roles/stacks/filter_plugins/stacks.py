@@ -1,9 +1,14 @@
-"""Checks a host's stack list (roles/stacks/README.md).
+"""Filters for a host's stack list (roles/stacks/README.md).
 
-The errors name stacks and paths, never values: a stack's secrets hold vault
-values, and a failed loop over the stacks themselves would print them.
+stack_errors checks the list. Its errors name stacks and paths, never values:
+a stack's secrets hold vault values, and a failed loop over the stacks
+themselves would print them.
+
+stack_checkout names the checkout a stack's repository is fetched into: one
+per repository and ref, however many stacks use it.
 """
 
+import hashlib
 import re
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
@@ -13,7 +18,7 @@ RELPATH_RE = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._/-]*$")
 ABSPATH_RE = re.compile(r"^/\S+$")
 DATASET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*(/[A-Za-z0-9_.:-]+)+$")
 STACK_KEYS = {
-    "name", "repo", "ref", "wait_timeout", "env", "files", "host_dirs", "secrets", "preserve",
+    "name", "repo", "ref", "path", "wait_timeout", "env", "files", "host_dirs", "secrets", "preserve",
     "datasets", "shared_datasets",
 }
 FILE_SOURCES = ("src", "private_src", "link")
@@ -64,6 +69,8 @@ def stack_errors(stacks):
             errors.append(f"{label}: wait_timeout must be at least 30 seconds")
         if "env" in stack and not isinstance(stack["env"], str):
             errors.append(f"{label}: env must be text")
+        if "path" in stack and not _relpath_ok(stack["path"]):
+            errors.append(f"{label}: path must be a directory inside the repository, relative to its root")
 
         for entry in stack.get("files") or []:
             path = entry.get("path") if isinstance(entry, dict) else None
@@ -136,6 +143,16 @@ def stack_errors(stacks):
     return errors
 
 
+def stack_checkout(stack):
+    """The directory name of a stack's checkout: readable, and unique per
+    repository and ref (the hash tells apart URLs that read the same)."""
+    repo = str(stack["repo"])
+    ref = str(stack.get("ref", "main"))
+    readable = re.sub(r"[^A-Za-z0-9._-]+", "-", re.sub(r"^[a-z]+://", "", repo)).strip("-")
+    digest = hashlib.sha256(f"{repo}\n{ref}".encode()).hexdigest()[:8]
+    return f"{readable}@{re.sub(r'[^A-Za-z0-9._-]+', '-', ref)}-{digest}"
+
+
 class FilterModule:
     def filters(self):
-        return {"stack_errors": stack_errors}
+        return {"stack_errors": stack_errors, "stack_checkout": stack_checkout}

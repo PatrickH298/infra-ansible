@@ -1,9 +1,11 @@
-# Two stacks, started in order: proxy needs a file from web's repository
-# and one from infra-ansible; web needs a secret.
+# Two stacks, started in order: proxy, from a directory of a repository that
+# holds several stacks, needs a file from web's repository and one from
+# infra-ansible; web needs a secret.
 stacks:
   - name: proxy
-    repo: "file://{{ lookup('ansible.builtin.env', 'TEST_WORK') }}/repos/stack-proxy"
+    repo: "file://{{ lookup('ansible.builtin.env', 'TEST_WORK') }}/repos/stack-group"
     ref: main
+    path: proxy
     wait_timeout: 120
     env: |
       COMPOSE_FILE=compose.yaml:compose.extra.yaml

@@ -146,6 +146,20 @@ class StackList(unittest.TestCase):
         self.assertTrue(stacks.stack_errors([self.good(datasets=[{"name": "nvmepool"}])]))
         self.assertTrue(stacks.stack_errors([self.good(datasets=[dict(own, dirs=["../escape"])])]))
 
+    def test_path(self):
+        self.assertEqual(stacks.stack_errors([self.good(path="immich")]), [])
+        self.assertTrue(stacks.stack_errors([self.good(path="../immich")]))
+        self.assertTrue(stacks.stack_errors([self.good(path="/abs")]))
+
+    def test_checkout_names(self):
+        a = stacks.stack_checkout({"repo": "https://github.com/o/r", "ref": "main"})
+        self.assertTrue(a.startswith("github.com-o-r@main-"))
+        # Same repository and ref: one checkout, whatever the stacks are called.
+        self.assertEqual(a, stacks.stack_checkout({"name": "x", "repo": "https://github.com/o/r"}))
+        # Another ref, or a URL that reads the same once cleaned: another one.
+        self.assertNotEqual(a, stacks.stack_checkout({"repo": "https://github.com/o/r", "ref": "v1"}))
+        self.assertNotEqual(a, stacks.stack_checkout({"repo": "https://github.com/o-r", "ref": "main"}))
+
     def test_secret_values_never_appear_in_errors(self):
         errors = stacks.stack_errors([self.good(secrets=[{"path": "relative", "content": "TOPSECRET"}])])
         self.assertTrue(errors)

@@ -1,10 +1,12 @@
-# One stack's tree on Pi (delegated by prepare.yml): its checkout without
-# .git, the files the inventory places into it, and its .env.
+# One stack's tree on Pi (delegated by prepare.yml): its directory in its
+# repository's checkout (path, or the whole repository) without .git, the
+# files the inventory places into it, and its .env.
 
 - name: "Stage {{ stack_name }}"
   vars:
     stack: "{{ stacks_all | selectattr('name', 'eq', stack_name) | first }}"
-    checkout: "{{ stacks_repos_dir }}/{{ stack_name }}"
+    checkout: "{{ stacks_repos_dir }}/{{ stack | stack_checkout }}"
+    source: "{{ checkout }}{{ ('/' ~ stack.path) if stack.path is defined else '' }}"
     tree: "{{ stacks_stage_dir }}/{{ stack_name }}"
   block:
     - name: "Check that the repository was fetched for {{ stack_name }}"
@@ -17,9 +19,19 @@
         msg: "{{ stack.repo }} has never been fetched for {{ stack_name }}: see playbooks/fetch.yml's output."
       when: not stacks_checkout.stat.exists
 
+    - name: "Check the stack's directory in the repository, for {{ stack_name }}"
+      ansible.builtin.stat:
+        path: "{{ source }}"
+      register: stacks_source
+
+    - name: "Stop if the repository has no such directory, for {{ stack_name }}"
+      ansible.builtin.fail:
+        msg: "{{ stack.repo }}@{{ stack.ref | default('main') }} has no directory {{ stack.path }} (path of {{ stack_name }})."
+      when: not (stacks_source.stat.isdir | default(false))
+
     - name: "Copy the checkout of {{ stack_name }}"
       ansible.builtin.command:
-        argv: [rsync, --archive, --delete, --checksum, --exclude=/.git, "{{ checkout }}/", "{{ tree }}/"]
+        argv: [rsync, --archive, --delete, --checksum, --exclude=/.git, "{{ source }}/", "{{ tree }}/"]
       changed_when: false
 
     - name: "Create directories for the files placed into {{ stack_name }}"
@@ -33,10 +45,16 @@
 
     - name: "Place files into {{ stack_name }}"
       ansible.builtin.copy:
+        # stack + src: src is in that other stack's directory (its path).
         src: >-
-          {{ (infra_private_dir ~ '/' ~ item.private_src) if item.private_src is defined
-             else (stacks_repos_dir ~ '/' ~ item.stack ~ '/' ~ item.src) if item.stack is defined
-             else (infra_repo_dir ~ '/' ~ item.src) }}
+          {%- if item.private_src is defined -%}
+          {{ infra_private_dir }}/{{ item.private_src }}
+          {%- elif item.stack is defined -%}
+          {%- set other = stacks_all | selectattr('name', 'eq', item.stack) | first -%}
+          {{ stacks_repos_dir }}/{{ other | stack_checkout }}{{ ('/' ~ other.path) if other.path is defined else '' }}/{{ item.src }}
+          {%- else -%}
+          {{ infra_repo_dir }}/{{ item.src }}
+          {%- endif -%}
         dest: "{{ tree }}/{{ item.path }}"
         mode: "0644"
       loop: "{{ stack.files | default([]) | rejectattr('link', 'defined') | list }}"

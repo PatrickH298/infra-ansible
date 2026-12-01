@@ -91,7 +91,10 @@ Related repositories:
   (roles/<role>)" comment, where the format allows comments.
 - **Stacks:** each entry's keys are in `roles/stacks/README.md`. A new key
   needs `stack_errors` (in `roles/stacks/filter_plugins/stacks.py`) updated
-  too, or every run refuses the stack.
+  too, or every run refuses the stack. A repository holds one stack at its
+  root (traefik-crowdsec, authentik-server, ipvalet-personal-deployment) or
+  several, one directory each, chosen with `path`. Pi fetches each repository
+  and ref once, into the checkout `stack_checkout` names.
 - **Nexus networking:** Docker's default bridge is `172.19.0.1/24`, its other
   networks come from `172.20.0.0/14` (`docker_daemon_extra` in
   `host_vars/nexus.yml`), and each network that needs static addresses gets
