@@ -1,0 +1,18 @@
+# Nexus's networks for its internal Traefik, for the private stacks: one per
+# application, as infra-ansible's files/nexus/traefik/compose.override.yaml
+# does for nexus-pub's (whose comments explain each setting). Listed after it
+# in COMPOSE_FILE. Fixed subnets: a /24 from 172.18.0.0/16 outside
+# 172.18.200.0 to 172.18.250.255, which nexus-pub has.
+#
+# Even with no private application behind Traefik, this file must exist:
+# `networks: {}` then.
+
+services:
+  traefik:
+    networks:
+      traefik-example: {}
+
+networks:
+  traefik-example:
+    name: traefik-example
+    internal: true

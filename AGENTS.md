@@ -13,7 +13,7 @@ America/New_York and by hand:
 | --- | --- | --- |
 | authentik, bytebandit | Lightsail VMs | Terraform in cloud-infra creates them; `playbooks/setup.yml` configures them from scratch; state on the data disk at `/srv` |
 | panda | Technitium DNS, public stacks | Nexus and Pi resolve through it |
-| nexus | Private stacks, Forgejo, Vaultwarden | Encrypted ZFS on root; never rebooted by Ansible |
+| nexus | nexus-pub's stacks (Vaultwarden, Immich, Home Assistant…), Forgejo and the private stacks | Encrypted ZFS on root; never rebooted by Ansible |
 | pi | The control node | Manages itself with `ansible_connection: local` |
 
 Related repositories:
@@ -22,7 +22,7 @@ Related repositories:
   `private_stacks`; `examples/infra-private/` shows its layout.
 - **ssh-pubkeys**: login keys.
 - **The stack repositories**: one compose project each, or several in a
-  directory each (panda-pub).
+  directory each (panda-pub, nexus-pub).
 
 ## Rules that protect the hosts
 
@@ -94,8 +94,9 @@ Related repositories:
   needs `stack_errors` (in `roles/stacks/filter_plugins/stacks.py`) updated
   too, or every run refuses the stack. A repository holds one stack at its
   root (traefik-crowdsec, authentik-server, ipvalet-personal-deployment) or
-  several, one directory each, chosen with `path` (panda-pub). Pi fetches each
-  repository and ref once, into the checkout `stack_checkout` names.
+  several, one directory each, chosen with `path` (panda-pub, nexus-pub). Pi
+  fetches each repository and ref once, into the checkout `stack_checkout`
+  names.
 - **Service uids:** a stack whose container owns a secret runs as a uid and
   gid of its own, which no account and no other container uses on that host:
   24180 for Traefik (traefik-internal, on Panda and Nexus), 24181 for
@@ -103,7 +104,10 @@ Related repositories:
 - **Nexus networking:** Docker's default bridge is `172.19.0.1/24`, its other
   networks come from `172.20.0.0/14` (`docker_daemon_extra` in
   `host_vars/nexus.yml`), and each network that needs static addresses gets
-  its own /24 from `172.18.0.0/16`.
+  its own /24 from `172.18.0.0/16`: 172.18.200.0 to 172.18.250.255 for
+  nexus-pub, the rest for the private stacks. Traefik's networks for
+  nexus-pub are `files/nexus/traefik/compose.override.yaml`; the private
+  stacks' are in infra-private, so this repository never names them.
 - **Nexus datasets:**
   - each stack's state lives on its own datasets under
     `nvmepool/encrypted-parent/docker-volumes/<stack>`;

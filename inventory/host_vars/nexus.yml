@@ -1,9 +1,283 @@
-# Nexus: Vaultwarden, Forgejo (infra-private) and the private stacks.
-# Debian 13 on bare metal, encrypted ZFS on root.
+# Nexus: the internal Traefik, nexus-pub's public stacks, and the private
+# stacks (private_stacks in infra-private, which start after these). Debian 13
+# on bare metal, encrypted ZFS on root.
 #
-# Nexus's private stacks are private_stacks in infra-private; stacks here
-# would be public ones (none yet).
-stacks: []
+# Each stack keeps the Compose project name it ran under by hand, and binds
+# its named volumes into its own datasets (listed as they are named on
+# Nexus: Ansible creates a missing one and never changes one that exists).
+# roles/stacks/README.md explains every key; nexus-pub's README.md explains
+# its stacks and their vault entries.
+#
+# Order: Traefik creates every traefik-<app> network; the authentik outpost
+# serves Traefik's authentik@file; alert creates alert-apps, which beszel and
+# uptime-kuma join.
+stacks:
+  - name: traefik
+    repo: https://github.com/PatrickH298/traefik-internal
+    ref: main
+    wait_timeout: 300
+    # traefik-internal's .env.example explains every setting.
+    env: |
+      COMPOSE_FILE=compose.yaml:overlays/mtls-entrypoint.yaml:overlays/dashboard.yaml:overlays/bind-volumes.yaml:compose.override.yaml:compose.private.yaml
+      ACME_DNS_DOMAIN=holderhub.net
+      # The stack's own dataset (bind-volumes overlay).
+      VOLUME_DIR=/mnt/nvmepool/encrypted-parent/docker-volumes/traefik
+      # Port 48000 accepts only certificates from the holderhub CA.
+      MTLS_ENTRYPOINT_CA=holderhub
+      DASHBOARD_HOST=traefik.holderhub.net
+      DASHBOARD_MIDDLEWARES=personalallowlist@file,authentik@file
+      # nexus-pub's authentik-proxy-outpost, by its network alias.
+      AUTHENTIK_OUTPOST_URL=http://authentik-proxy-outpost:9000
+    files:
+      # The networks Traefik shares with each application, in two files:
+      # nexus-pub's applications here, the private stacks' in infra-private.
+      - path: compose.override.yaml
+        src: files/nexus/traefik/compose.override.yaml
+      - path: compose.private.yaml
+        private_src: files/nexus/traefik/compose.private.yaml
+      # The holderhub client CA: root and intermediate certificates, public.
+      - path: traefik/client-ca/holderhub.pem
+        src: files/nexus/holderhub-client-ca.pem
+      - path: secrets/cf_dns_api_token
+        link: /srv/secrets/traefik/cf_dns_api_token
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/traefik
+        dirs:
+          # The ACME volume's directory, owned as volume-init leaves it
+          # (traefik-internal's overlays/bind-volumes.yaml says why).
+          - path: acme
+            owner: "24180"
+            group: "24180"
+            mode: "0700"
+    host_dirs:
+      - path: /srv/secrets
+        mode: "0700"
+      - path: /srv/secrets/traefik
+        mode: "0700"
+    secrets:
+      # Cloudflare token for Nexus's Traefik only: Zone / Zone / Read and
+      # Zone / DNS / Edit on holderhub.net (traefik-internal's
+      # secrets/README.md).
+      - path: /srv/secrets/traefik/cf_dns_api_token
+        owner: 24180
+        group: 24180
+        content: "{{ vault_cloudflare_dns_token }}"
+
+  - name: authentik-proxy-outpost
+    repo: &nexus_pub https://github.com/PatrickH298/nexus-pub
+    ref: main
+    path: authentik-proxy-outpost
+    secrets:
+      - path: /srv/secrets/authentik-proxy-outpost.env
+        mode: "0600"
+        content: |
+          AUTHENTIK_TOKEN={{ vault_authentik_outpost_token }}
+
+  - name: alert
+    repo: *nexus_pub
+    ref: main
+    path: alert
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/alert
+        dirs:
+          - path: data
+            owner: "5945"
+            group: "5945"
+
+  - name: vaultwarden
+    repo: *nexus_pub
+    ref: main
+    path: vaultwarden
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/vaultwarden
+        dirs: [data]
+
+  - name: ha
+    repo: *nexus_pub
+    ref: main
+    path: ha
+    wait_timeout: 600
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/ha
+        dirs: [data]
+
+  - name: immich
+    repo: *nexus_pub
+    ref: main
+    path: immich
+    # A new version's first start migrates the database.
+    wait_timeout: 900
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/immich
+        dirs: [postgress, cache]
+      # The library, with an off-site copy.
+      - name: hddpool/encrypted-parent/group-replicated/immich
+    secrets:
+      # Must keep matching the database.
+      - path: /srv/secrets/immich.env
+        mode: "0600"
+        content: |
+          DB_PASSWORD={{ vault_immich_db_password }}
+          POSTGRES_PASSWORD={{ vault_immich_db_password }}
+
+  - name: paperless
+    repo: *nexus_pub
+    ref: main
+    path: paperless
+    wait_timeout: 900
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/paperless
+        dirs: [redis, postgress, data]
+      # The documents, with an off-site copy.
+      - name: hddpool/encrypted-parent/group-replicated/paperless
+        dirs: [media]
+    secrets:
+      # The database password must keep matching the database. Single quotes:
+      # the providers' JSON is taken as it is.
+      - path: /srv/secrets/paperless.env
+        mode: "0600"
+        content: |
+          PAPERLESS_SECRET_KEY={{ vault_paperless_secret_key }}
+          PAPERLESS_DBPASS={{ vault_paperless_db_password }}
+          PAPERLESS_SOCIALACCOUNT_PROVIDERS='{{ vault_paperless_oidc_providers }}'
+      - path: /srv/secrets/paperless-db.env
+        mode: "0600"
+        content: |
+          POSTGRES_PASSWORD={{ vault_paperless_db_password }}
+
+  - name: baikal
+    repo: *nexus_pub
+    ref: main
+    path: baikal
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/baikal
+        dirs: [data, config]
+
+  - name: bytedav
+    repo: *nexus_pub
+    ref: main
+    path: bytedav
+    shared_datasets:
+      - name: hddpool/encrypted-parent/bb-media
+    files:
+      - path: htpasswd
+        link: /srv/secrets/bytedav/htpasswd
+    host_dirs:
+      - path: /srv/secrets/bytedav
+        mode: "0700"
+    secrets:
+      # Readable by bytedav's uid alone.
+      - path: /srv/secrets/bytedav/htpasswd
+        owner: 4115
+        group: 4115
+        content: "{{ vault_bytedav_htpasswd }}"
+
+  - name: librespeed
+    repo: *nexus_pub
+    ref: main
+    path: librespeed
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/librespeed
+        dirs: [config]
+
+  - name: uptime-kuma
+    repo: *nexus_pub
+    ref: main
+    path: uptime-kuma
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/uptime-kuma
+        dirs: [data]
+
+  - name: beszel
+    repo: *nexus_pub
+    ref: main
+    path: beszel
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/beszel
+        dirs: [data, agent-data, socket]
+    shared_datasets:
+      # The agent reports the HDD pool's space through this directory.
+      - name: hddpool/encrypted-parent/bb-media
+        dirs: [.beszel]
+
+  - name: step-ca
+    repo: *nexus_pub
+    ref: main
+    path: step-ca
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/step-ca
+        dirs:
+          # The CA's keys and configuration, owned by its uid.
+          - path: data
+            owner: "1000"
+            group: "1000"
+
+  - name: ipvalet
+    repo: *nexus_pub
+    ref: main
+    path: ipvalet
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/ipvalet
+        dirs: [dashboard-data, dashboard-certs, unifi-data, unifi-certs]
+    files:
+      - path: secrets/dashboard_api_key
+        link: /srv/secrets/ipvalet/dashboard_api_key
+      - path: secrets/unifi_worker_key
+        link: /srv/secrets/ipvalet/unifi_worker_key
+      - path: secrets/unifi_controller_key
+        link: /srv/secrets/ipvalet/unifi_controller_key
+    host_dirs:
+      - path: /srv/secrets/ipvalet
+        mode: "0700"
+    secrets:
+      # Owned by the images' user, 65532.
+      - path: /srv/secrets/ipvalet/dashboard_api_key
+        owner: 65532
+        group: 65532
+        content: "{{ vault_ipvalet_dashboard_api_key }}"
+      - path: /srv/secrets/ipvalet/unifi_worker_key
+        owner: 65532
+        group: 65532
+        content: "{{ vault_ipvalet_unifi_worker_key }}"
+      - path: /srv/secrets/ipvalet/unifi_controller_key
+        owner: 65532
+        group: 65532
+        content: "{{ vault_ipvalet_unifi_controller_key }}"
+
+  - name: cloudflareddns
+    repo: *nexus_pub
+    ref: main
+    path: cloudflareddns
+    files:
+      - path: secrets/api_key
+        link: /srv/secrets/cloudflareddns/api_key
+    host_dirs:
+      - path: /srv/secrets/cloudflareddns
+        mode: "0700"
+    secrets:
+      # Nexus's DDNS only: Zone / Zone / Read and Zone / DNS / Edit on
+      # holderhub.net.
+      - path: /srv/secrets/cloudflareddns/api_key
+        content: "{{ vault_cloudflare_ddns_token }}"
+
+  - name: minecraft
+    repo: *nexus_pub
+    ref: main
+    path: minecraft
+    # The first start of a new modpack version downloads it.
+    wait_timeout: 900
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/minecraft
+        dirs: [data]
+    files:
+      - path: secrets/cf_api_key
+        link: /srv/secrets/minecraft/cf_api_key
+    host_dirs:
+      - path: /srv/secrets/minecraft
+        mode: "0700"
+    secrets:
+      - path: /srv/secrets/minecraft/cf_api_key
+        content: "{{ vault_minecraft_cf_api_key }}"
 
 # Docker's own networks stay out of 172.18.0.0/16, where each network that
 # needs static addresses gets a /24 of its own: the default bridge is
