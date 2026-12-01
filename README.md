@@ -39,7 +39,7 @@ IP addresses are fine here.
 | --- | --- |
 | `inventory/hosts.yml` | The hosts and their addresses |
 | `inventory/group_vars/`, `host_vars/` | Settings: maintenance order, stacks per host, backups |
-| `playbooks/` | `daily`, `sync`, `setup`, `stacks-down`, `stacks-up`; `fetch` and `check`, which infra-run runs first |
+| `playbooks/` | `daily`, `sync`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`; `fetch` and `check`, which infra-run runs first |
 | `roles/` | `base`, `data_disk`, `docker`, `users`, `sshd`, `heartbeat`, `borg`, `zfs`, `upgrade`, `stacks`, `control` |
 | `bin/infra-run` | What Pi runs: order, dependencies, notifications ([Runs](#runs)) |
 | `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
@@ -113,6 +113,7 @@ infra-run setup bytebandit     # set up a new or rebuilt cloud VM
 infra-run stacks-down nexus    # stop every stack on one host
 infra-run stacks-up nexus      # start them again and check their health
 infra-run stacks-down nexus --stack immich   # only that stack (repeat --stack for more)
+infra-run stacks-restart nexus --stack immich   # new containers for that stack, then the health check
 infra-run status               # how the last runs went
 infra-run notify-test          # a test Pushover and healthchecks.io pings
 ```
@@ -134,7 +135,10 @@ Technitium on Panda running.
    after 48 hours);
 3. stage every stack;
 4. deploy only the stacks whose files or secrets changed, or that are not
-   running, and take down stacks no longer listed.
+   running, and take down stacks no longer listed. A stack whose secrets
+   changed gets new containers, which read the new secrets. The other stacks
+   deployed, from the same repository or not, keep every container whose
+   configuration did not change.
 
 A sync never upgrades, backs up or reboots.
 
@@ -143,6 +147,13 @@ unlock it over SSH through dropbear), then `infra-run stacks-up <host>`.
 `stacks-down` and `stacks-up` only stop and start what is deployed; they never
 change it. With `--stack`, they act on those stacks alone: to roll back one
 stack's datasets on Nexus ([Nexus storage](#nexus-storage)).
+
+**Restart a stack**: `infra-run stacks-restart <host> --stack <name>` gives
+that stack new containers from what is deployed, then runs the health check.
+Its networks and volumes stay, and the other stacks are not touched. Without
+`--stack`, every stack on the host restarts, first first. A sync already does
+this for a stack whose secrets changed; restart by hand for a stack that
+misbehaves, or after changing a file it reads at start outside Ansible.
 
 ## The daily run
 

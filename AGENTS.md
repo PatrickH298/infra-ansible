@@ -67,7 +67,7 @@ Related repositories:
 | Path | What |
 | --- | --- |
 | `inventory/` | Hosts, `maintenance_order` and dependencies (`group_vars/all.yml`), each host's stacks and settings (`host_vars/`) |
-| `playbooks/` | `daily`, `sync`, `setup`, `stacks-down`, `stacks-up`; `fetch` and `check`, which run first; shared task files in `playbooks/tasks/` |
+| `playbooks/` | `daily`, `sync`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`; `fetch` and `check`, which run first; shared task files in `playbooks/tasks/` |
 | `playbooks/group_vars/all.yml` | Defaults every playbook needs: paths, `users_logins` |
 | `roles/` | One concern each. `stacks` is used step by step with `tasks_from` (validate, prepare, pull, down, up, health, changes, remove, datasets) |
 | `bin/infra-run` | What Pi runs. Python, stdlib plus `python3-yaml` and `python3-cryptography` from apt; runs outside the venv it manages |

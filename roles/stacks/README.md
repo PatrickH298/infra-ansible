@@ -32,8 +32,18 @@ a stack gives it new, empty volumes.
    On a host with `stacks_health_dns_queries` set, Pi also checks that its DNS
    server answers.
 
-A sync (`playbooks/sync.yml`) stops nothing. It deploys a stack when its staged
-files differ from the running ones, its secrets changed, or it is not running.
+A sync (`playbooks/sync.yml`) stops no stack as a whole. It deploys a stack
+when its staged files differ from the running ones, its secrets changed, or it
+is not running. Compose recreates only containers whose configuration changed,
+and a changed secret changes none: a container kept running would go on
+reading the old secret. So a stack whose secrets changed gets new containers
+(`up --force-recreate`). Only that stack, by name: not the other stacks the
+sync deploys, nor the other stacks of its repository (`stacks_recreate`, set
+in `changes.yml`).
+
+`infra-run stacks-restart <host> [--stack <name>]` (`playbooks/stacks-restart.yml`)
+does the same by hand, from the files already deployed, and runs the health
+check.
 
 A stack removed from the list is taken down at the next daily run or sync,
 and its files under `/opt/stacks` are deleted. Its volumes and its data under

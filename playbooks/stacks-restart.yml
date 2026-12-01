@@ -1,0 +1,75 @@
+# Restarts every stack on one host, first first, from the files already
+# there: each gets new containers, which read its secrets and files again,
+# then the health check. Networks and volumes stay. Nothing on any other
+# host is touched. With --stack (stacks_only), only those stacks.
+#
+#   infra-run stacks-restart <host> [--stack <name>]...
+#
+# A sync already recreates a stack whose secrets changed. This is for the
+# rest: a stack that misbehaves, or files a stack reads at start that
+# changed outside Ansible (under /srv, for example).
+
+- name: Check the target
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check the target
+      ansible.builtin.import_tasks: tasks/target.yml
+
+- name: Stacks restart
+  hosts: "{{ target | default('no-target-given') }}"
+  become: true
+  gather_facts: false
+  vars:
+    infra_stack_names: "{{ (stacks | default([]) + private_stacks | default([])) | map(attribute='name') | list }}"
+  tasks:
+    - name: Restart every stack on this host and check its health
+      block:
+        - name: "Step: restart"
+          ansible.builtin.set_fact:
+            infra_step: restart
+
+        - name: Refuse a stack this host does not have
+          ansible.builtin.assert:
+            that: stacks_only | default([]) | reject('in', infra_stack_names) | list | length == 0
+            fail_msg: >-
+              {{ stacks_only | default([]) | reject('in', infra_stack_names) | join(', ') }}: not a stack of
+              {{ inventory_hostname }} ({{ infra_stack_names | join(', ') }}).
+            quiet: true
+
+        # up.yml starts only the stacks stacks_only selects, and recreates
+        # the ones in stacks_recreate: all of them here.
+        - name: Restart every stack
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: up
+          vars:
+            stacks_promote: false
+            stacks_recreate: "{{ infra_stack_names }}"
+          when: docker_enabled | default(true)
+
+        - name: "Step: health"
+          ansible.builtin.set_fact:
+            infra_step: health
+
+        - name: Health check
+          ansible.builtin.include_role:
+            name: stacks
+            tasks_from: health
+          when: docker_enabled | default(true)
+
+        - name: Done
+          ansible.builtin.set_fact:
+            infra_status: ok
+
+      rescue:
+        - name: Note the failure
+          ansible.builtin.include_tasks: tasks/failed.yml
+
+        - name: Fail the host
+          ansible.builtin.fail:
+            msg: "Step {{ infra_step }} failed: {{ infra_failed_task }}: {{ infra_failed_message }}"
+
+      always:
+        - name: Record the result
+          ansible.builtin.include_tasks: tasks/result.yml

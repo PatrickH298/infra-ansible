@@ -13,6 +13,10 @@
                                     ones named), for a reboot or a rollback
   infra-run stacks-up HOST [--stack NAME]...
                                     start them again and check their health
+  infra-run stacks-restart HOST [--stack NAME]...
+                                    give every stack on one host (or only the
+                                    ones named) new containers, from what is
+                                    deployed, and check their health
   infra-run fetch                   fetch every repository, nothing else
   infra-run status                  how the last runs went
   infra-run notify-test             send a test notification and pings
@@ -515,6 +519,11 @@ def cmd_notify_test(args, argv):
     return 0
 
 
+# The commands that act on a host's stacks as they are deployed: they take
+# --stack and have no check mode.
+STACK_COMMANDS = ("stacks-down", "stacks-up", "stacks-restart")
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="infra-run", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter
@@ -528,11 +537,12 @@ def main():
         ("setup", "set up a new or rebuilt cloud VM"),
         ("stacks-down", "stop every stack on one host"),
         ("stacks-up", "start every stack on one host"),
+        ("stacks-restart", "give every stack on one host new containers"),
     ):
         p = sub.add_parser(name, help=text)
         p.add_argument("host")
         p.add_argument("--check", action="store_true", help="check mode: show what would change, change nothing")
-        if name in ("stacks-down", "stacks-up"):
+        if name in STACK_COMMANDS:
             p.add_argument("--stack", action="append", metavar="NAME", help="only this stack (repeat for more)")
     sub.add_parser("fetch", help="fetch every repository")
     sub.add_parser("status", help="how the last runs went")
@@ -540,14 +550,15 @@ def main():
 
     argv = sys.argv[1:]
     args = parser.parse_args(argv)
-    if args.command in ("stacks-down", "stacks-up") and args.check:
-        parser.error("stacks-down and stacks-up have no check mode")
+    if args.command in STACK_COMMANDS and args.check:
+        parser.error(f"{args.command} has no check mode")
     command = {
         "daily": cmd_daily,
         "sync": cmd_single,
         "setup": cmd_single,
         "stacks-down": cmd_single,
         "stacks-up": cmd_single,
+        "stacks-restart": cmd_single,
         "fetch": cmd_fetch,
         "status": cmd_status,
         "notify-test": cmd_notify_test,
