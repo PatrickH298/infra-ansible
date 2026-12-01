@@ -29,6 +29,10 @@
   tasks:
     - name: Stop every stack on this host
       block:
+        - name: "Step: stop"
+          ansible.builtin.set_fact:
+            infra_step: stop
+
         - name: Refuse a stack this host does not have
           ansible.builtin.assert:
             that: stacks_only | default([]) | reject('in', infra_stack_names) | list | length == 0
@@ -36,10 +40,6 @@
               {{ stacks_only | default([]) | reject('in', infra_stack_names) | join(', ') }}: not a stack of
               {{ inventory_hostname }} ({{ infra_stack_names | join(', ') }}).
             quiet: true
-
-        - name: "Step: stop"
-          ansible.builtin.set_fact:
-            infra_step: stop
 
         - name: Stop every stack
           ansible.builtin.include_role:

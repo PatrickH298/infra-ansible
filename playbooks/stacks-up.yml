@@ -20,6 +20,10 @@
   tasks:
     - name: Start every stack on this host and check its health
       block:
+        - name: "Step: start"
+          ansible.builtin.set_fact:
+            infra_step: start
+
         - name: Refuse a stack this host does not have
           ansible.builtin.assert:
             that: stacks_only | default([]) | reject('in', infra_stack_names) | list | length == 0
@@ -27,10 +31,6 @@
               {{ stacks_only | default([]) | reject('in', infra_stack_names) | join(', ') }}: not a stack of
               {{ inventory_hostname }} ({{ infra_stack_names | join(', ') }}).
             quiet: true
-
-        - name: "Step: start"
-          ansible.builtin.set_fact:
-            infra_step: start
 
         - name: Start every stack
           ansible.builtin.include_role:

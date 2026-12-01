@@ -318,6 +318,8 @@ infra_run stacks-down authentik --stack web || fail "stacks-down --stack"
 (($(running authentik web) == 0)) || fail "web still running"
 [[ $(running authentik proxy) -ge 1 ]] || fail "stacks-down --stack web stopped proxy"
 infra_run stacks-up authentik --stack nope && fail "stacks-up accepted an unknown stack"
+[[ $(result_field authentik step) == start && $(result_field authentik message) == "nope: not a stack of authentik"* ]] \
+  || fail "the refusal was recorded as: $(result_field authentik step): $(result_field authentik message)"
 infra_run stacks-up authentik --stack web || fail "stacks-up --stack"
 [[ $(running authentik web) -ge 1 ]] || fail "web not started"
 pass "stacks-down/up --stack acted on that stack alone, and refused an unknown one"
