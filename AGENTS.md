@@ -100,7 +100,9 @@ Related repositories:
 - **Service uids:** a stack whose container owns a secret runs as a uid and
   gid of its own, which no account and no other container uses on that host:
   24180 for Traefik (traefik-internal, on Panda and Nexus), 24181 for
-  wol-relay (Panda). A new one takes the next number, and is listed here.
+  wol-relay (Panda), and 20728 for Forgejo (Nexus), which it ran as before
+  infra-ansible. A new one takes the next number after 24181, and is listed
+  here.
 - **Nexus networking:** Docker's default bridge is `172.19.0.1/24`, its other
   networks come from `172.20.0.0/14` (`docker_daemon_extra` in
   `host_vars/nexus.yml`), and each network that needs static addresses gets

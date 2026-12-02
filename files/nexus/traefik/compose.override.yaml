@@ -25,6 +25,7 @@ services:
       traefik-baikal: {}
       traefik-beszel: {}
       traefik-bytedav: {}
+      traefik-forgejo: {}
       traefik-ha:
         # Home Assistant's trusted_proxies.
         ipv4_address: 172.18.200.2
@@ -53,6 +54,9 @@ networks:
     internal: true
   traefik-bytedav:
     name: traefik-bytedav
+    internal: true
+  traefik-forgejo:
+    name: traefik-forgejo
     internal: true
   traefik-ha:
     name: traefik-ha

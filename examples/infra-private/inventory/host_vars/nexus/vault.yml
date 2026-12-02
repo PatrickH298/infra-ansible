@@ -27,3 +27,7 @@ vault_paperless_oidc_providers: >-
   "client_id": "replace-me", "secret": "replace-me",
   "settings": {"server_url": "https://auth.holderhub.net/application/o/paperless/.well-known/openid-configuration",
   "fetch_userinfo": true}}], "SCOPE": ["openid", "profile", "email"]}}
+# Renovate: the bot's Forgejo token, and a GitHub token that reads public
+# repositories only (nexus-pub's README.md, "Renovate").
+vault_renovate_token: replace-me
+vault_renovate_github_com_token: replace-me
