@@ -457,6 +457,11 @@ Then it sets up:
 
 A rebuilt VM comes back from its data disk.
 
+The two VMs that run today, under cloud-infra's host-bootstrap and
+stack-sync, move one at a time, authentik first: cloud-infra's README,
+"Moving a VM to infra-ansible". Their stacks keep their Compose project
+names, so they find their volumes and data on the disk.
+
 ## Host keys
 
 Daily runs and syncs never accept a changed SSH host key: Pi's known_hosts
