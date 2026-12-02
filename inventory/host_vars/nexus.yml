@@ -9,8 +9,10 @@
 # its stacks and their vault entries.
 #
 # Order: Traefik creates every traefik-<app> network; the authentik outpost
-# serves Traefik's authentik@file; alert creates alert-apps, which beszel and
-# uptime-kuma join.
+# serves Traefik's authentik@file; forgejo creates forgejo-apps, which
+# renovate joins; alert creates alert-apps, which beszel and uptime-kuma
+# join. Forgejo comes early: it is what Pi pulls infra-private from, so it
+# starts soon after Traefik and stops late.
 stacks:
   - name: traefik
     repo: https://github.com/PatrickH298/traefik-internal
@@ -72,6 +74,18 @@ stacks:
         mode: "0600"
         content: |
           AUTHENTIK_TOKEN={{ vault_authentik_outpost_token }}
+
+  # Git, with infra-private. Its data and app.ini (with the secrets Forgejo
+  # made itself) are on its dataset, owned by its git user, 20728.
+  - name: forgejo
+    repo: *nexus_pub
+    ref: main
+    path: forgejo
+    # A new major version's first start migrates the database.
+    wait_timeout: 600
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/forgejo
+        dirs: [data]
 
   - name: alert
     repo: *nexus_pub
@@ -278,6 +292,21 @@ stacks:
     secrets:
       - path: /srv/secrets/minecraft/cf_api_key
         content: "{{ vault_minecraft_cf_api_key }}"
+
+  # Renovate for the repositories on Forgejo, every hour. Its state is in
+  # Forgejo: no dataset.
+  - name: renovate
+    repo: *nexus_pub
+    ref: main
+    path: renovate
+    secrets:
+      # The bot's Forgejo token, and a GitHub token that reads public
+      # repositories only (nexus-pub's README.md, "Renovate").
+      - path: /srv/secrets/renovate.env
+        mode: "0600"
+        content: |
+          RENOVATE_TOKEN={{ vault_renovate_token }}
+          RENOVATE_GITHUB_COM_TOKEN={{ vault_renovate_github_com_token }}
 
 # Docker's own networks stay out of 172.18.0.0/16, where each network that
 # needs static addresses gets a /24 of its own: the default bridge is
