@@ -1,4 +1,4 @@
-# Firewall rules
+I want to create a forlder in the zfs dataset nvmepool/encyrpted-parent/docker-volumes/tmanage/config and I want tmanage to bind that folder in somewhere. I want to place a config.toml in that directory # Firewall rules
 
 The connections the network must allow for these hosts, whatever firewall
 enforces them. Keep this file current: a change here that adds, moves or
@@ -61,7 +61,7 @@ Nexus's inventory). The private stacks' connections are in infra-private.
 | Internet | Nexus | TCP 48000 | Traefik's mtls entry point, forwarded by the router: it accepts only clients with a holderhub certificate, refused in the TLS handshake |
 | Internet | Nexus | TCP 25565 | Minecraft, forwarded by the router |
 | Internet, and your devices on the LAN | Nexus | TCP 22000 | Syncthing, your devices' folders; forwarded by the router. Syncthing accepts only the devices it knows, by their certificates |
-| Your devices on the LAN | Nexus | TCP 443, 80 (redirected) and 48000 | The applications, through Traefik |
+| Your devices on the LAN | Nexus | TCP 4I want to create a forlder in the zfs datI want to create a forlder in the zfs dataset nvmepool/encyrpted-parent/docker-volumes/tmanage/config and I want tmanage to bind that folder in somewhere. I want to place a config.toml in that directory aset nvmepool/encyrpted-parent/docker-volumes/tmanage/config and I want tmanage to bind that folder in somewhere. I want to place a config.toml in that directory 43, 80 (redirected) and 48000 | The applications, through Traefik |
 | Your devices on the LAN | Nexus | TCP 9000 | step-ca, the holderhub certificate authority: LAN only, never forwarded |
 | Nexus | Authentik (`auth.holderhub.net`) | TCP 443 | The authentik outpost behind Traefik's forward auth, and Paperless's sign-in |
 | Nexus | Bytebandit (`ipvalet-api.holderhub.net`) | TCP 443 | ip-valet's dashboard and UniFi worker, with client certificates |
