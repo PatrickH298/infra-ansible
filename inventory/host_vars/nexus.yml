@@ -204,6 +204,33 @@ stacks:
       - name: hddpool/encrypted-parent/bb-media
         dirs: [media/manga, media/books]
 
+  - name: syncthing
+    repo: *nexus_pub
+    ref: main
+    path: syncthing
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/syncthing
+        dirs:
+          # Syncthing's configuration, keys and database, owned by its uid.
+          - path: config
+            owner: "1000"
+            group: "1000"
+      # The folders, each a dataset of its own (so a run stops if one is not
+      # mounted, rather than Syncthing finding it empty), with an off-site copy.
+      - name: hddpool/encrypted-parent/group-replicated/syncthing
+      - name: hddpool/encrypted-parent/group-replicated/syncthing/personal-drive
+      - name: hddpool/encrypted-parent/group-replicated/syncthing/obsidian
+      - name: hddpool/encrypted-parent/group-replicated/syncthing/wallpapers
+      - name: hddpool/encrypted-parent/group-replicated/syncthing/vr-games
+      - name: hddpool/encrypted-parent/group-replicated/syncthing/sms-backup
+      - name: hddpool/encrypted-parent/group-replicated/syncthing/phone-dcim
+      - name: hddpool/encrypted-parent/group-replicated/syncthing/phone-pictures
+      - name: hddpool/encrypted-parent/group-replicated/syncthing/mihon
+      - name: hddpool/encrypted-parent/group-replicated/syncthing/whatsapp
+      # Bitwarden's exports, encrypted themselves, which Syncthing shares with
+      # several devices: outside encrypted-parent, unencrypted on purpose.
+      - name: hddpool/bitwarden-backups
+
   - name: librespeed
     repo: *nexus_pub
     ref: main

@@ -267,8 +267,11 @@ Each stack's named volumes are binds to datasets of its own, under
 `nvmepool/encrypted-parent/docker-volumes/<stack>`, and to
 `hddpool/encrypted-parent/group-replicated` for data worth an off-site copy.
 Data elsewhere under `hddpool/encrypted-parent` gets the hourly snapshots only,
-not Borg, on purpose. "Compose Stacks for infra-ansible" (a doc beside the
-design) describes the layout.
+not Borg, on purpose. One exception: Syncthing's `hddpool/bitwarden-backups`
+is outside `encrypted-parent` and unencrypted on purpose. It holds Bitwarden's
+exports, encrypted themselves, which Syncthing shares with several devices,
+and gets the hourly snapshots only. "Compose Stacks for infra-ansible" (a doc
+beside the design) describes the layout.
 
 Each stack lists its datasets in its inventory entry
 ([roles/stacks/README.md](roles/stacks/README.md#datasets)):

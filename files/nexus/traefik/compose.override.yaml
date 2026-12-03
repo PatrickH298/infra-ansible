@@ -36,6 +36,7 @@ services:
       traefik-komga: {}
       traefik-librespeed: {}
       traefik-paperless: {}
+      traefik-syncthing: {}
       traefik-uptime-kuma: {}
       traefik-vaultwarden: {}
 
@@ -84,6 +85,9 @@ networks:
     internal: true
   traefik-paperless:
     name: traefik-paperless
+    internal: true
+  traefik-syncthing:
+    name: traefik-syncthing
     internal: true
   traefik-uptime-kuma:
     name: traefik-uptime-kuma

@@ -117,6 +117,9 @@ Related repositories:
     `hddpool/encrypted-parent/group-replicated`;
   - data elsewhere under `hddpool/encrypted-parent` is deliberately not
     backed up by Borg;
+  - one exception: Syncthing's `hddpool/bitwarden-backups`, outside
+    `encrypted-parent` and unencrypted on purpose (Bitwarden's exports,
+    encrypted themselves);
   - temporary data may live on the scratch disk, `/mnt/scratch` (not ZFS,
     never backed up). A stack that uses it lists it under `mounts`.
 - **Docs:** short sentences, plain words, specifics over adjectives. Update
