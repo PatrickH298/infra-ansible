@@ -204,6 +204,24 @@ stacks:
       - name: hddpool/encrypted-parent/bb-media
         dirs: [media/manga, media/books]
 
+  - name: suwayomi
+    repo: *nexus_pub
+    ref: main
+    path: suwayomi
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/suwayomi
+        dirs:
+          # Its database, settings and extensions, owned by the image's uid.
+          - path: data
+            owner: "1000"
+            group: "1000"
+      # The downloads, with an off-site copy.
+      - name: hddpool/encrypted-parent/group-replicated/suwayomi
+        dirs:
+          - path: downloads
+            owner: "1000"
+            group: "1000"
+
   - name: syncthing
     repo: *nexus_pub
     ref: main
