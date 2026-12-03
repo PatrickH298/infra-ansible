@@ -492,7 +492,8 @@ Its one stack is Forgejo's runner, from
 new container with the host's Docker socket, so jobs can build and push
 images. That makes a job root on the runner, which is why the runner is a
 VPS of its own with nothing worth keeping (runner-pub's README.md, "Who can
-run jobs here").
+run jobs here"). A second service in the stack removes the images no
+container uses once a day, so old ones do not fill the disk.
 
 The runner is registered with Forgejo once, by hand (runner-pub's README.md,
 "Registering the runner"). The registration is in the vault

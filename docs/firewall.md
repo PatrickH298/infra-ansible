@@ -26,7 +26,7 @@ addresses are not static and are not used between them.
 | Pi | Panda, Nexus | TCP 22 | Ansible over SSH, every run |
 | Pi | Authentik, Bytebandit | TCP 22 | Ansible over SSH, every run |
 | Pi | Runner (135.148.138.62) | TCP 22 | Ansible over SSH, every run, across the internet |
-| Runner | Internet | TCP 80 and 443 | Package updates (Debian, Docker), container images (the runner's from data.forgejo.org, the jobs' from ghcr.io), the healthchecks.io heartbeat; and what CI jobs fetch (actions, GitHub, PyPI, Ansible Galaxy, base images) |
+| Runner | Internet | TCP 80 and 443 | Package updates (Debian, Docker), container images (the runner's from data.forgejo.org, its image cleanup's from Docker Hub, the jobs' from ghcr.io), the healthchecks.io heartbeat; and what CI jobs fetch (actions, GitHub, PyPI, Ansible Galaxy, base images) |
 | Pi | Panda | UDP and TCP 53 | Pi's DNS (it finds Forgejo there), and Panda's health check |
 | Nexus | Panda | UDP and TCP 53 | Nexus's DNS. Same subnet (10.10.10.0/24): only if the firewall filters inside it |
 | Pi | Nexus | TCP 443 | Forgejo, through Traefik: infra-private, before every run |
