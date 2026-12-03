@@ -450,7 +450,9 @@ Panda and Nexus are taken over in place:
    Check mode installs nothing, so it cannot try what the run would install:
    it does not start the new heartbeat timer, and it cannot open the Borg
    repository with a Borg client the run would set up. It says so, and the
-   real run does both.
+   real run does both. It needs `python3-apt` on the host, which Debian
+   usually has: if the check says it is missing, `sudo apt install
+   python3-apt` there.
 
 5. Then for real, in a quiet moment: `infra-run daily panda`.
 

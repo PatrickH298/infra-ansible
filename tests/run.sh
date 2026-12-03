@@ -234,6 +234,11 @@ step "Check mode on a host Ansible has not configured yet"
 # run would install is there yet: the heartbeat and daily timers, the Borg
 # client. The check must pass, leave the backup to the real run, and write
 # none of them.
+# A Debian host at home has python3-apt, which the apt module needs in check
+# mode: it installs it itself only when it may change the host. The other
+# hosts stay without it, so their first real runs still install it.
+on pi sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-apt >/dev/null' ||
+  fail "could not install python3-apt on pi"
 infra_run daily --check pi || fail "check mode on a new host"
 [[ $(result_field pi status) == ok ]] ||
   fail "check mode on a new host: $(result_field pi status) in $(result_field pi step): $(result_field pi message)"
