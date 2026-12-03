@@ -1,0 +1,33 @@
+# The filesystems the stacks need that are not ZFS datasets (each entry's
+# mounts), such as Nexus's scratch disk. Without its filesystem, a
+# mountpoint is an empty directory on the root filesystem: host_dirs would be
+# created there, and the stack would write to the root disk without anything
+# failing. prepare.yml stops the run when one is missing; up.yml leaves the
+# stacks that need it down.
+#
+# Sets stacks_not_mounted (the mountpoints with nothing mounted on them) and
+# stacks_need_unmounted (the stacks that need one of those).
+
+- name: Note the filesystems the stacks need
+  ansible.builtin.set_fact:
+    stacks_mounts: "{{ stacks_all | map(attribute='mounts', default=[]) | flatten | unique | list }}"
+
+- name: Read what is mounted here
+  ansible.builtin.command:
+    argv: [findmnt, --list, --noheadings, --output, TARGET]
+  register: stacks_findmnt
+  changed_when: false
+  check_mode: false
+  when: stacks_mounts | length > 0
+
+- name: Note which are not mounted, and the stacks that need them
+  ansible.builtin.set_fact:
+    stacks_not_mounted: "{{ stacks_not_mounted_now }}"
+    stacks_need_unmounted: >-
+      {%- set names = [] -%}
+      {%- for s in stacks_all if s.mounts | default([]) | intersect(stacks_not_mounted_now) | length > 0 -%}
+      {%- set _ = names.append(s.name) -%}
+      {%- endfor -%}
+      {{ names }}
+  vars:
+    stacks_not_mounted_now: "{{ stacks_mounts | reject('in', stacks_findmnt.stdout_lines | default([])) | list }}"

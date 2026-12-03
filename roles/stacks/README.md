@@ -14,9 +14,11 @@ a stack gives it new, empty volumes.
    repository at its ref, once however many stacks or hosts use it, into
    `~/.cache/infra/repos/stacks/<repository>@<ref>-<hash>`. If a fetch fails,
    the last checkout is used.
-2. **Stage** (`prepare.yml`): Pi copies the stack's directory in that checkout
-   (`path`, or the whole repository) without `.git`, places the
-   `files` listed below and writes `.env`. Then it sends every stack of the
+2. **Stage** (`prepare.yml`): first, the host's filesystems listed under
+   `mounts` must be mounted ([below](#other-filesystems)). Pi then copies the
+   stack's directory in that checkout (`path`, or the whole repository)
+   without `.git`, places the `files` listed below and writes `.env`. Then it
+   sends every stack of the
    host to `/opt/stacks/.next/` there with rsync, deleting what is no longer
    staged. On the host, the stacks' datasets are checked and the missing ones
    created (`datasets.yml`, below), then `host_dirs` and `secrets` are written.
@@ -26,7 +28,7 @@ a stack gives it new, empty volumes.
    first. Named volumes and data under `/srv` stay.
 5. **Start** (`up.yml`): the staged files replace the running ones
    (`rsync --delete`), then `docker compose up --detach --wait`, first stack
-   first.
+   first. A stack whose `mounts` are not all mounted is left down.
 6. **Health** (`health.yml`): every container must be running and healthy (or
    have no health check), or have exited with status 0 (a one-shot container).
    On a host with `stacks_health_dns_queries` set, Pi also checks that its DNS
@@ -104,6 +106,13 @@ stacks:
     # keeps beside its compose file). Prefer named volumes or /srv.
     preserve: []
 
+    # Filesystems this stack needs that are not ZFS datasets (Nexus's scratch
+    # disk): their mountpoints. A run stops before anything is changed or
+    # stopped if one is not mounted, and a start leaves this stack down.
+    # host_dirs inside them are created only once they are mounted.
+    mounts:
+      - /mnt/scratch
+
     # ZFS hosts (Nexus). This stack's own datasets: created if missing, with
     # these properties, and never changed after. One that exists already,
     # made by hand, is used as it is. dirs are created inside it if missing
@@ -142,6 +151,30 @@ datasets as they are.
   are named today. `infra-run daily --check nexus` then lists the datasets it
   would create. On a host whose datasets all exist, that list is empty.
   Anything in it is a new dataset or a misspelt name.
+
+### Other filesystems
+
+`mounts` lists the mountpoints of filesystems a stack needs that are not ZFS
+datasets, such as Nexus's scratch disk at `/mnt/scratch`. When a filesystem is
+not mounted, its mountpoint is an empty directory on the root filesystem. A
+stack would write there, `host_dirs` would be created there, the root disk
+would fill, and nothing would fail. So:
+
+- **The stage step** (daily run and sync) checks them before it changes
+  anything on the host. If one is not mounted, the run stops and every stack
+  keeps running as it is.
+- **The start step** (daily run, sync, stacks up, stacks restart) checks them
+  again: a stack that needs one that is not mounted is not started. The other
+  stacks start, then the step fails and names it.
+
+Each entry is the mountpoint itself (`/mnt/scratch`), not a directory inside
+it. Ansible never mounts or formats these filesystems: the host's
+`/etc/fstab` does.
+
+In the compose file, bind directories there with the long syntax and
+`create_host_path: false`. Docker starts containers by itself after a reboot,
+without Ansible: if the filesystem is not mounted, the directory is missing,
+and the container does not start.
 
 Every run checks the list first (`validate.yml` and the `stack_errors` filter
 in `filter_plugins/stacks.py`). The errors name stacks and paths, never values.

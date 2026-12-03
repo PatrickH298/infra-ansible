@@ -6,6 +6,20 @@
 #
 # Sets stacks_secrets_changed: the stacks whose secrets changed.
 
+# First, before anything on the host changes or stops: a filesystem a stack
+# needs that is not mounted (mounts.yml) stops the run, and every stack keeps
+# running as it is.
+- name: The filesystems the stacks need
+  ansible.builtin.include_tasks: mounts.yml
+
+- name: Refuse to go on while one of them is not mounted
+  ansible.builtin.assert:
+    quiet: true
+    that: stacks_not_mounted | length == 0
+    fail_msg: >-
+      Not mounted: {{ stacks_not_mounted | join(', ') }} (needed by {{ stacks_need_unmounted | join(', ') }}).
+      No stack was changed or stopped. Mount it, then run again.
+
 - name: Read the docker group's id
   ansible.builtin.getent:
     database: group

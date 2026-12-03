@@ -348,6 +348,44 @@ infra_run stacks-restart authentik --stack web || fail "stacks-restart --stack w
 [[ $(on authentik docker inspect -f '{{.Id}}' proxy-proxy-1) == "$before_proxy" ]] || fail "stacks-restart --stack web touched proxy"
 pass "stacks-restart --stack recreated that stack alone, and refused an unknown one"
 
+step "A stack whose filesystem is not mounted"
+# web needs /mnt/test-scratch (mounts), with a host directory on it.
+mkdir -p "$TEST_WORK/inventory-mounts"
+cp -r "$REPO/tests/inventory/." "$TEST_WORK/inventory-mounts/"
+python3 - "$TEST_WORK/inventory-mounts/host_vars/authentik.yml" <<'PY'
+import sys, yaml
+p = sys.argv[1]; d = yaml.safe_load(open(p))
+web = next(s for s in d["stacks"] if s["name"] == "web")
+web["mounts"] = ["/mnt/test-scratch"]
+web["host_dirs"].append({"path": "/mnt/test-scratch/web", "mode": "0750"})
+yaml.safe_dump(d, open(p, "w"), sort_keys=False)
+PY
+infra_mounts() { INFRA_INVENTORY=$TEST_WORK/inventory-mounts infra_run "$@"; }
+on authentik mkdir -p /mnt/test-scratch
+before_web=$(on authentik docker inspect -f '{{.Id}}' web-web-1)
+infra_mounts sync authentik && fail "sync ran with /mnt/test-scratch not mounted"
+[[ $(result_field authentik step) == stage && $(result_field authentik message) == "Not mounted: /mnt/test-scratch (needed by web)"* ]] \
+  || fail "the refusal was recorded as: $(result_field authentik step): $(result_field authentik message)"
+on authentik test -e /mnt/test-scratch/web && fail "a host directory was created on the root filesystem"
+[[ $(on authentik docker inspect -f '{{.Id}}' web-web-1) == "$before_web" ]] || fail "web was touched"
+on authentik mount -t tmpfs -o size=1m tmpfs /mnt/test-scratch
+infra_mounts sync authentik || fail "sync with /mnt/test-scratch mounted"
+[[ $(on authentik stat -c %a /mnt/test-scratch/web) == 750 ]] || fail "the host directory was not created on the filesystem"
+pass "the stage step stopped while the filesystem was not mounted, changing nothing; went on once it was"
+
+infra_mounts stacks-down authentik || fail "stacks-down"
+on authentik umount /mnt/test-scratch
+infra_mounts stacks-up authentik && fail "stacks-up passed with /mnt/test-scratch not mounted"
+[[ $(result_field authentik step) == start && $(result_field authentik message) == "Not started: web (not mounted: /mnt/test-scratch)."* ]] \
+  || fail "the failure was recorded as: $(result_field authentik step): $(result_field authentik message)"
+(($(running authentik web) == 0)) || fail "web started without its filesystem"
+[[ $(running authentik proxy) -ge 1 ]] || fail "proxy was not started"
+on authentik mount -t tmpfs -o size=1m tmpfs /mnt/test-scratch
+infra_mounts stacks-up authentik || fail "stacks-up with /mnt/test-scratch mounted"
+[[ $(running authentik web) -ge 1 ]] || fail "web not started"
+on authentik umount /mnt/test-scratch
+pass "a start left web down while its filesystem was not mounted, and started the other stack"
+
 # One daily run for both failure paths: the Storage Box is down (every
 # backup fails) and panda's stack is unhealthy.
 step "A failed backup, and a failed host that skips the hosts depending on it"

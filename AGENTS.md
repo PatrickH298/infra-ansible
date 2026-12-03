@@ -70,7 +70,7 @@ Related repositories:
 | `inventory/` | Hosts, `maintenance_order` and dependencies (`group_vars/all.yml`), each host's stacks and settings (`host_vars/`) |
 | `playbooks/` | `daily`, `sync`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`; `fetch` and `check`, which run first; shared task files in `playbooks/tasks/` |
 | `playbooks/group_vars/all.yml` | Defaults every playbook needs: paths, `users_logins` |
-| `roles/` | One concern each. `stacks` is used step by step with `tasks_from` (validate, prepare, pull, down, up, health, changes, remove, datasets) |
+| `roles/` | One concern each. `stacks` is used step by step with `tasks_from` (validate, prepare, pull, down, up, health, changes, remove, datasets, mounts) |
 | `bin/infra-run` | What Pi runs. Python, stdlib plus `python3-yaml` and `python3-cryptography` from apt; runs outside the venv it manages |
 | `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
 | `bootstrap/first-login.sh` | First login on a host Ansible does not manage yet |
@@ -116,7 +116,9 @@ Related repositories:
   - data worth an off-site copy lives on
     `hddpool/encrypted-parent/group-replicated`;
   - data elsewhere under `hddpool/encrypted-parent` is deliberately not
-    backed up by Borg.
+    backed up by Borg;
+  - temporary data may live on the scratch disk, `/mnt/scratch` (not ZFS,
+    never backed up). A stack that uses it lists it under `mounts`.
 - **Docs:** short sentences, plain words, specifics over adjectives. Update
   README.md, and `roles/stacks/README.md` for stack keys, in the same change
   as the behaviour.

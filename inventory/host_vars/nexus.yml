@@ -213,6 +213,11 @@ stacks:
       # The agent reports the HDD pool's space through this directory.
       - name: hddpool/encrypted-parent/bb-media
         dirs: [.beszel]
+    # And the scratch disk's, through this one.
+    mounts: [/mnt/scratch]
+    host_dirs:
+      - path: /mnt/scratch/.beszel
+        mode: "0755"
 
   - name: step-ca
     repo: *nexus_pub

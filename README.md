@@ -281,6 +281,12 @@ Each stack lists its datasets in its inventory entry
 `infra-run daily --check nexus` lists the datasets a run would create: none,
 once every name in the inventory matches the datasets on Nexus.
 
+Temporary data can go on Nexus's scratch disk, `/mnt/scratch`: not ZFS, no
+snapshots, no backup. A stack that uses it lists it under `mounts`. If the
+disk is not mounted, a run stops before anything is changed or stopped, and
+a start leaves that stack down
+([roles/stacks/README.md](roles/stacks/README.md#other-filesystems)).
+
 Docker's own networks keep out of 172.18.0.0/16, where each network that needs
 static addresses gets a /24 of its own (`docker_daemon_extra` in
 `host_vars/nexus.yml`). 172.18.200.0 to 172.18.250.255 is nexus-pub's; the

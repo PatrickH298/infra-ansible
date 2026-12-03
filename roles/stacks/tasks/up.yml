@@ -28,6 +28,21 @@
   ansible.builtin.set_fact:
     stacks_starting: "{{ stacks_present.results | selectattr('stat.exists') | map(attribute='item') | list }}"
 
+# A stack whose filesystem is not mounted (mounts.yml) is not started: the
+# others are, then this step fails and names it. The stage step's check does
+# not cover stacks up, stacks restart, or a reboot since the stage.
+- name: The filesystems the stacks need
+  ansible.builtin.include_tasks: mounts.yml
+
+- name: Note the stacks left down
+  ansible.builtin.set_fact:
+    stacks_held: "{{ stacks_starting | select('in', stacks_need_unmounted) | list }}"
+
+- name: Say which stacks are left down
+  ansible.builtin.debug:
+    msg: "Not starting {{ stacks_held | join(', ') }}: {{ stacks_not_mounted | join(', ') }} not mounted."
+  when: stacks_held | length > 0
+
 # Compose recreates a container only when its configuration changed. A
 # container reads its secrets and bind-mounted files when it starts, and a
 # file Ansible rewrites is a new file: a container kept running goes on
@@ -42,9 +57,17 @@
           '--remove-orphans', '--quiet-pull']
          + (['--force-recreate', '--timeout', stacks_stop_timeout | string] if item in stacks_recreate | default([]) else []) }}
     chdir: "{{ stacks_root }}/{{ item }}"
-  loop: "{{ stacks_starting }}"
+  loop: "{{ stacks_starting | reject('in', stacks_held) | list }}"
   changed_when: true
 
 - name: Note that the stacks are running
   ansible.builtin.set_fact:
     stacks_stopped: false
+
+- name: Fail for the stacks left down
+  ansible.builtin.assert:
+    quiet: true
+    that: stacks_held | length == 0
+    fail_msg: >-
+      Not started: {{ stacks_held | join(', ') }} (not mounted: {{ stacks_not_mounted | join(', ') }}). Mount it,
+      then run: infra-run stacks-up {{ inventory_hostname }}
