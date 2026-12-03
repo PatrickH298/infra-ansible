@@ -1,7 +1,8 @@
 # infra-ansible
 
-Ansible for every host: the two Lightsail VMs (Authentik and Bytebandit) and
-the machines at home (Panda, Nexus and Pi). Pi runs it:
+Ansible for every host: the two Lightsail VMs (Authentik and Bytebandit), the
+runner (an OVH VPS for Forgejo's CI jobs) and the machines at home (Panda,
+Nexus and Pi). Pi runs it:
 
 - daily at 05:00 Eastern, the maintenance run: update, back up, upgrade,
   restart;
@@ -32,6 +33,7 @@ IP addresses are fine here.
 - [Pi](#pi)
 - [Taking over a host at home](#taking-over-a-host-at-home)
 - [A new or rebuilt cloud VM](#a-new-or-rebuilt-cloud-vm)
+- [The runner](#the-runner)
 - [Host keys](#host-keys)
 - [Tests and CI](#tests-and-ci)
 
@@ -64,7 +66,8 @@ repository can hold one stack at its root, or several, one directory each
 | 2 | bytebandit | 3.150.102.119 | authentik (sign-in) | Borg of `/srv`, apps stopped | When needed |
 | 3 | panda | 10.10.10.2 (one of several VLANs) | | Borg of Docker volumes and `/home`, apps stopped | When needed |
 | 4 | nexus | 10.10.10.10 | panda (DNS) | Borg from ZFS snapshots | Never: Pushover says when |
-| 5 | pi | 10.10.40.45 | panda (DNS) | Borg of its own secrets | When needed, at the very end |
+| 5 | runner | 135.148.138.62 (OVH VPS) | | None: nothing on it needs keeping | When needed |
+| 6 | pi | 10.10.40.45 | panda (DNS) | Borg of its own secrets | When needed, at the very end |
 
 Pi reaches every host by its IPv4 address in `inventory/hosts.yml`, never by
 name, so no run depends on Panda's DNS. The hosts at home also have IPv6
@@ -327,6 +330,9 @@ infra-run stacks-up nexus --stack immich
 
 Every host backs up daily to its own Borg repository on the Hetzner Storage
 Box, through its own sub-account and SSH key, and keeps its last 30 archives.
+The runner is the exception: `backup_method: none` in its inventory, so it
+has no Borg client, no repository and no Borg secrets
+([The runner](#the-runner)).
 
 - Archives are named `<host>-<time>`.
 - After each backup the host prunes (`borg prune --keep-last 30`) and compacts.
@@ -471,12 +477,54 @@ stack-sync, move one at a time, authentik first: cloud-infra's README,
 "Moving a VM to infra-ansible". Their stacks keep their Compose project
 names, so they find their volumes and data on the disk.
 
+## The runner
+
+`runner` is an OVH VPS (Debian 13, 2 vCPU, 4 GB) that runs Forgejo's CI
+jobs, so code from a workflow never runs at home. It is outside the LAN: it
+reaches Forgejo through the router and Traefik on Nexus, whose
+`personalpiallowlist` (traefik-internal) lists its two addresses. Forgejo
+never connects to it; nothing does but SSH. `runner.holderhub.net` points at
+it (cloud-infra's Terraform, DNS only).
+
+Nothing on it needs keeping, so it has no backup (`backup_method: none`): a
+broken or compromised runner is reinstalled, never restored. To install or
+reinstall it:
+
+1. In OVH's control panel, reinstall it with Debian 13.
+2. On it, as root: `bootstrap/first-login.sh`, as for a host at home
+   ([Taking over a host at home](#taking-over-a-host-at-home)).
+3. From Pi, forget its old host key, then log in once and check the new key's
+   fingerprint against the VM's own
+   (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` there):
+
+   ```bash
+   sudo -u ansible ssh-keygen -R 135.148.138.62
+   ```
+
+   ```bash
+   sudo -u ansible ssh ansible@135.148.138.62 true
+   ```
+
+4. See what the daily run would change, then run it:
+
+   ```bash
+   infra-run daily --check runner
+   ```
+
+   ```bash
+   infra-run daily runner
+   ```
+
+Its vault (infra-private, `host_vars/runner/vault.yml`) holds only its
+healthchecks.io heartbeat.
+
 ## Host keys
 
 Daily runs and syncs never accept a changed SSH host key: Pi's known_hosts
 must match. `infra-run setup` is the only command that replaces a host's key,
 because a rebuilt VM has a new one. For a host at home, check the key by hand
-once ([Taking over a host at home](#taking-over-a-host-at-home)).
+once ([Taking over a host at home](#taking-over-a-host-at-home)); for the
+runner, after every reinstall ([The runner](#the-runner)).
 
 ## Tests and CI
 
@@ -500,12 +548,13 @@ tests/run.sh
   - a failed backup skipping the upgrade;
   - a removed stack being taken down;
   - check mode changing nothing;
+  - a host with no backup setting up no Borg client and making no backup;
   - an empty key list being refused.
 
 CI (`.github/workflows/ci.yml`) runs yamllint, ansible-lint (production
 profile), shellcheck, actionlint, zizmor, the unit tests, `playbooks/check.yml`
 against the real inventory, and the end-to-end test. The ZFS helper is tested
-separately on the runner with file-backed pools.
+separately on GitHub's runner with file-backed pools.
 
 Renovate keeps ansible-core, the collections, the CI tools and the Actions
 pinned and current. Nothing merges itself.

@@ -26,9 +26,12 @@
   ansible.builtin.include_role:
     name: heartbeat
 
+# A host with nothing worth keeping (the runner) has no Borg repository and
+# no Borg secrets in the vault.
 - name: Borg client
   ansible.builtin.include_role:
     name: borg
+  when: backup_method | default('borg') != 'none'
 
 - name: ZFS snapshots
   ansible.builtin.include_role:

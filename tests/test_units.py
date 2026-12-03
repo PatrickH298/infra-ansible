@@ -98,9 +98,12 @@ class InfraRunOrder(unittest.TestCase):
     def test_real_inventory_order(self):
         order = self.infra_run.maintenance_order()
         names = [h for h, _ in order]
-        self.assertEqual(names, ["authentik", "bytebandit", "panda", "nexus", "pi"])
+        self.assertEqual(names, ["authentik", "bytebandit", "panda", "nexus", "runner", "pi"])
         self.assertEqual(self.infra_run.dependents(order, "panda"), ["nexus", "pi"])
         self.assertEqual(self.infra_run.dependents(order, "authentik"), ["bytebandit"])
+        # The runner's run needs no other host, so a failure there skips none.
+        self.assertEqual(self.infra_run.dependents(order, "nexus"), [])
+        self.assertEqual(self.infra_run.dependents(order, "runner"), [])
 
     def test_only_pi_reboots_itself(self):
         self.assertEqual(self.infra_run.host_vars_in_hosts_file("pi").get("ansible_connection"), "local")

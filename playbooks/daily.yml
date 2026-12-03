@@ -5,7 +5,8 @@
 #   stage      the next version of each stack, next to the running one
 #   pull       its images, while the stacks still run
 #   stop       every stack, cleanly, last first
-#   backup     Borg with the apps stopped (Nexus: a ZFS snapshot instead)
+#   backup     Borg with the apps stopped (Nexus: a ZFS snapshot instead;
+#              nothing where backup_method is none)
 #   upgrade    every package, then a reboot if one is needed (never Nexus;
 #              Pi only at the very end of the run)
 #   start      every stack, first first, and wait until each is healthy

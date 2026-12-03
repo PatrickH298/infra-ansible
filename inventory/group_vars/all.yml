@@ -18,6 +18,9 @@ maintenance_order:
   # Nexus and Pi resolve names through Technitium on Panda.
   - host: nexus
     depends_on: [panda]
+  # After Nexus, so Forgejo, which it works for, is back up. Nothing in its
+  # own run needs another host.
+  - host: runner
   - host: pi
     depends_on: [panda]
 

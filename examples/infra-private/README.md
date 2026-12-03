@@ -14,6 +14,7 @@ inventory/
     vault.yml                     ansible-vault encrypted: shared secrets
   host_vars/<host>/
     main.yml                      not secret: borg_repo; Nexus: private_stacks
+                                  (none for the runner, which has no backup)
     vault.yml                     ansible-vault encrypted: this host's secrets
 stacks/<stack>/compose.yaml       Nexus's private stacks, one directory each
 files/                            files for private stacks (private_src)
@@ -54,7 +55,7 @@ Every variable the vault must define, and where it is used:
 | `vault_pushover_token`, `vault_pushover_user`, `vault_pushover_e2ee_key` | `group_vars/all/vault.yml` | Pi's notifications (roles/control) |
 | `vault_healthchecks_run_started_url`, `vault_healthchecks_run_finished_url` | `group_vars/all/vault.yml` | The daily run's two healthchecks.io checks |
 | `vault_heartbeat_url` | each host's `vault.yml` | That host's 5-minute healthchecks.io check (roles/heartbeat) |
-| `vault_borg_passphrase`, `vault_borg_ssh_key` | each host's `vault.yml` | Its Borg repository and Storage Box sub-account (roles/borg) |
+| `vault_borg_passphrase`, `vault_borg_ssh_key` | each host's `vault.yml`, but the runner's (it has no backup) | Its Borg repository and Storage Box sub-account (roles/borg) |
 | `vault_cloudflare_dns_token` | `authentik`, `bytebandit`, `panda`, `nexus` | The ingress's certificates; each host its own token |
 | `vault_wol_relay_config` | `panda` | wol-relay's whole `config.json`, tokens inline (panda-pub's `wol-relay/secrets/README.md`) |
 | `vault_authentik_outpost_token`, `vault_bytedav_htpasswd`, `vault_cloudflare_ddns_token`, `vault_immich_db_password`, `vault_ipvalet_dashboard_api_key`, `vault_ipvalet_unifi_worker_key`, `vault_ipvalet_unifi_controller_key`, `vault_minecraft_cf_api_key`, `vault_paperless_db_password`, `vault_paperless_secret_key`, `vault_paperless_oidc_providers` | `nexus` | nexus-pub's stacks (its README.md, "The vault") |
