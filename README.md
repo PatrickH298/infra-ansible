@@ -482,9 +482,9 @@ names, so they find their volumes and data on the disk.
 
 `runner` is an OVH VPS (Debian 13, 2 vCPU, 4 GB) that runs Forgejo's CI
 jobs, so code from a workflow never runs at home. It is outside the LAN: it
-reaches Forgejo through the router and Traefik on Nexus, whose
-`personalpiallowlist` (traefik-internal) lists its two addresses. Forgejo
-never connects to it; nothing does but SSH. `runner.holderhub.net` points at
+reaches Forgejo through the router, which forwards its two addresses, and
+Traefik on Nexus (Forgejo has no address allowlist). Forgejo never connects
+to it; nothing does but SSH. `runner.holderhub.net` points at
 it (cloud-infra's Terraform, DNS only).
 
 Its one stack is Forgejo's runner, from

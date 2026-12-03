@@ -1,4 +1,4 @@
-# Firewall rules
+I want to create a forlder in the zfs dataset nvmepool/encyrpted-parent/docker-volumes/tmanage/config and I want tmanage to bind that folder in somewhere. I want to place a config.toml in that directory # Firewall rules
 
 The connections the network must allow for these hosts, whatever firewall
 enforces them. Keep this file current: a change here that adds, moves or
@@ -29,7 +29,7 @@ addresses are not static and are not used between them.
 | Runner | Internet | TCP 80 and 443 | Package updates (Debian, Docker), container images (the runner's from data.forgejo.org, the jobs' from ghcr.io), the healthchecks.io heartbeat; and what CI jobs fetch (actions, GitHub, PyPI, Ansible Galaxy, base images) |
 | Pi | Panda | UDP and TCP 53 | Pi's DNS (it finds Forgejo there), and Panda's health check |
 | Nexus | Panda | UDP and TCP 53 | Nexus's DNS. Same subnet (10.10.10.0/24): only if the firewall filters inside it |
-| Pi | Nexus | TCP 443 | Forgejo, through Traefik: infra-private, before every run (Traefik's `personalpiallowlist` lets Pi's address in) |
+| Pi | Nexus | TCP 443 | Forgejo, through Traefik: infra-private, before every run |
 | Pi | Internet | TCP 443 | GitHub (this repository, ssh-pubkeys, stack repositories), PyPI and Ansible Galaxy (Ansible itself), Pushover, healthchecks.io |
 | Pi, Panda, Nexus | Internet | TCP 23 | Borg, to each host's Storage Box sub-account |
 | Pi, Panda, Nexus | Internet | TCP 80 and 443 | Package updates (Debian, Docker, Raspberry Pi OS), container images, the healthchecks.io heartbeat; on Panda and Nexus, also Traefik's certificate (Let's Encrypt, and Cloudflare's API for DNS-01); on Nexus, the services its stacks use (below) |
@@ -57,11 +57,11 @@ Nexus's inventory). The private stacks' connections are in infra-private.
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
 | Internet, only the addresses in the router's `ipvalet-ipv4` and `ipvalet-ipv6` lists | Nexus | TCP 443, and 80 (redirected to 443) | Traefik, forwarded by the router. ip-valet's UniFi worker keeps the lists: the addresses authentik's users sign in from. Each application also has its own allowlist |
-| Runner, both its addresses (135.148.138.62, 2604:2dc0:101:200::1ade) | Nexus | TCP 443 | Forgejo, through Traefik, forwarded by the router: the runner asks it for CI jobs, the jobs clone from it, and they push the images they build to its registry. `forgejo.holderhub.net` resolves publicly to the home connection, over IPv4 and IPv6, and traefik-internal's `personalpiallowlist` lets these two addresses in. Forgejo never connects to the runner |
+| Runner, both its addresses (135.148.138.62, 2604:2dc0:101:200::1ade) | Nexus | TCP 443 | Forgejo, through Traefik, forwarded by the router: the runner asks it for CI jobs, the jobs clone from it, and they push the images they build to its registry. `forgejo.holderhub.net` resolves publicly to the home connection, over IPv4 and IPv6. Forgejo has no address allowlist in Traefik: this rule is what limits the runner's way in. Forgejo never connects to the runner |
 | Internet | Nexus | TCP 48000 | Traefik's mtls entry point, forwarded by the router: it accepts only clients with a holderhub certificate, refused in the TLS handshake |
 | Internet | Nexus | TCP 25565 | Minecraft, forwarded by the router |
 | Internet, and your devices on the LAN | Nexus | TCP 22000 | Syncthing, your devices' folders; forwarded by the router. Syncthing accepts only the devices it knows, by their certificates |
-| Your devices on the LAN | Nexus | TCP 443, 80 (redirected) and 48000 | The applications, through Traefik |
+| Your devices on the LAN | Nexus | TCP 4I want to create a forlder in the zfs datI want to create a forlder in the zfs dataset nvmepool/encyrpted-parent/docker-volumes/tmanage/config and I want tmanage to bind that folder in somewhere. I want to place a config.toml in that directory aset nvmepool/encyrpted-parent/docker-volumes/tmanage/config and I want tmanage to bind that folder in somewhere. I want to place a config.toml in that directory 43, 80 (redirected) and 48000 | The applications, through Traefik |
 | Your devices on the LAN | Nexus | TCP 9000 | step-ca, the holderhub certificate authority: LAN only, never forwarded |
 | Nexus | Authentik (`auth.holderhub.net`) | TCP 443 | The authentik outpost behind Traefik's forward auth, and Paperless's sign-in |
 | Nexus | Bytebandit (`ipvalet-api.holderhub.net`) | TCP 443 | ip-valet's dashboard and UniFi worker, with client certificates |
