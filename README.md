@@ -68,7 +68,7 @@ repository can hold one stack at its root, or several, one directory each
 | 3 | panda | 10.10.10.2 (one of several VLANs) | | Borg of Docker volumes and `/home`, apps stopped | When needed |
 | 4 | nexus | 10.10.10.10 | panda (DNS) | Borg from ZFS snapshots | Never: Pushover says when |
 | 5 | runner | 135.148.138.62 (OVH VPS) | | None: nothing on it needs keeping | When needed |
-| 6 | pi | 10.10.40.45 | panda (DNS) | Borg of its own secrets | When needed, at the very end |
+| 6 | pi | 10.10.40.45 | panda (DNS) | Borg of its own secrets | Never: Pushover says when |
 
 Pi reaches every host by its IPv4 address in `inventory/hosts.yml`, never by
 name, so no run depends on Panda's DNS. The hosts at home also have IPv6
@@ -148,8 +148,8 @@ Technitium on Panda running.
 
 A sync never upgrades, backs up or reboots.
 
-**Reboot a host by hand**: `infra-run stacks-down <host>`, reboot (on Nexus,
-unlock it over SSH through dropbear), then `infra-run stacks-up <host>`.
+**Reboot a host by hand**: `infra-run stacks-down <host>`, reboot (on Nexus
+and Pi, unlock it over SSH through dropbear), then `infra-run stacks-up <host>`.
 `stacks-down` and `stacks-up` only stop and start what is deployed; they never
 change it. With `--stack`, they act on those stacks alone: to roll back one
 stack's datasets on Nexus ([Nexus storage](#nexus-storage)).
@@ -174,7 +174,7 @@ every repository while Panda's DNS is still up. Then each host in turn:
    instead;
 5. **upgrade** every package from every repository (`apt full-upgrade`,
    `autoremove --purge`, `autoclean`), then **reboot** if an update asks for
-   it (never Nexus; Pi at the very end of the run);
+   it (never Nexus or Pi);
 6. **start** every stack, first first, and wait until each is healthy;
 7. **health**: every container healthy (one-shot containers exited 0). On
    Panda, Pi also asks Technitium a DNS query;
@@ -200,7 +200,7 @@ from the daily run:
 - a host failed a step or its health check (and which hosts were skipped);
 - a host was unreachable;
 - a Borg backup failed;
-- a host needs a reboot that Ansible will not do (Nexus).
+- a host needs a reboot that Ansible will not do (Nexus, Pi).
 
 `bin/pushover_e2ee.py` encrypts the message, title, url and url_title fields
 with Pushover's scheme (gzip, AES-256-CBC, HMAC-SHA256, base64) and sends
@@ -358,9 +358,10 @@ root only).
 
 ## Pi
 
-Raspberry Pi OS Lite (Debian 13). The daily run maintains Pi like the other
-hosts, last, with `ansible_connection: local`; roles/control keeps infra-run,
-its timer and its notification settings. Layout, in `/home/ansible`:
+Raspberry Pi OS Lite (Debian 13), with an encrypted root unlocked over SSH at
+boot (dropbear in the initramfs), so Ansible never reboots it. The daily run
+maintains Pi like the other hosts, last, with `ansible_connection: local`;
+roles/control keeps infra-run, its timer and its notification settings. Layout, in `/home/ansible`:
 
 | Path | What | Where it comes from |
 | --- | --- | --- |
@@ -379,22 +380,28 @@ Once, on a fresh Raspberry Pi OS Lite. As the user you log in with:
 sudo apt-get install -y git python3-venv python3-yaml python3-cryptography rsync bind9-dnsutils
 ```
 
+`first-login.sh` (below) needs a key in ssh-pubkeys' `automation/`, and the
+first is Pi's own. So first, make Pi's key where only root can read it:
+
+```bash
+sudo install -d -m 0700 /root/pi-ansible-key && sudo ssh-keygen -t ed25519 -N '' -C pi-ansible -f /root/pi-ansible-key/id_ed25519 && sudo cat /root/pi-ansible-key/id_ed25519.pub
+```
+
+Add that public key to ssh-pubkeys as `automation/pi-ansible.pub` and merge
+it. Then `first-login.sh` (read it first: it creates `admin` and `ansible`
+with keys from ssh-pubkeys):
+
 ```bash
 sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/PatrickH298/infra-ansible/main/bootstrap/first-login.sh)"
 ```
 
-(Read the script first: it creates `admin` and `ansible` with keys from
-ssh-pubkeys.) Then as `ansible`:
+Give Pi's key to `ansible`:
 
 ```bash
-sudo -iu ansible
+sudo install -d -m 0700 -o ansible -g ansible /home/ansible/.ssh && sudo install -m 0600 -o ansible -g ansible /root/pi-ansible-key/id_ed25519 /home/ansible/.ssh/ && sudo install -m 0644 -o ansible -g ansible /root/pi-ansible-key/id_ed25519.pub /home/ansible/.ssh/ && sudo rm -r /root/pi-ansible-key
 ```
 
-```bash
-ssh-keygen -t ed25519 -N '' -C pi-ansible -f ~/.ssh/id_ed25519 && cat ~/.ssh/id_ed25519.pub
-```
-
-Add that public key to ssh-pubkeys as `automation/pi-ansible.pub`, then:
+Then as `ansible` (`sudo -iu ansible`):
 
 ```bash
 git clone https://github.com/PatrickH298/infra-ansible ~/infra-ansible

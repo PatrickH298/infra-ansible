@@ -111,6 +111,28 @@ class InfraRunOrder(unittest.TestCase):
         self.assertEqual(self.infra_run.host_vars_in_hosts_file("pi").get("ansible_connection"), "local")
         self.assertIsNone(self.infra_run.host_vars_in_hosts_file("nexus").get("ansible_connection"))
 
+    def test_encrypted_roots_are_never_rebooted(self):
+        # Nexus and Pi wait for their unlock passphrase at boot: a reboot by
+        # Ansible, even Pi's own at the end of the run, would leave them down.
+        import yaml
+
+        for host in ("nexus", "pi"):
+            hv = yaml.safe_load((REPO / f"inventory/host_vars/{host}.yml").read_text())
+            self.assertIs(hv.get("maintenance_reboot"), False, host)
+            self.assertFalse(hv.get("maintenance_reboot_last", False), host)
+            self.assertIs(hv.get("maintenance_unlock_over_ssh"), True, host)
+
+    def test_reboot_notice_says_to_unlock(self):
+        sent = []
+        self.infra_run.pushover = lambda title, text, **kw: sent.append((title, text))
+        order = self.infra_run.maintenance_order()
+        base = {"status": "ok", "needs_reboot": True, "reboot_last": False}
+        self.infra_run.daily_notifications(order, dict(base, host="pi", unlock_over_ssh=True))
+        self.infra_run.daily_notifications(order, dict(base, host="panda"))
+        self.assertEqual([t for t, _ in sent], ["pi needs a reboot", "panda needs a reboot"])
+        self.assertIn("unlock over SSH", sent[0][1])
+        self.assertNotIn("unlock", sent[1][1])
+
 
 class StackList(unittest.TestCase):
     def good(self, **extra):
