@@ -450,9 +450,9 @@ Panda and Nexus are taken over in place:
    Check mode installs nothing, so it cannot try what the run would install:
    it does not start the new heartbeat timer, and it cannot open the Borg
    repository with a Borg client the run would set up. It says so, and the
-   real run does both. It needs `python3-apt` on the host, which Debian
-   usually has: if the check says it is missing, `sudo apt install
-   python3-apt` there.
+   real run does both. It needs `python3-apt` and `rsync` on the host,
+   which the real run installs but a check cannot: if the check says one
+   is missing, `sudo apt install python3-apt rsync` there.
 
 5. Then for real, in a quiet moment: `infra-run daily panda`.
 
@@ -553,7 +553,8 @@ the old one could take its jobs.
 ## Host keys
 
 Daily runs and syncs never accept a changed SSH host key: Pi's known_hosts
-must match. `infra-run setup` is the only command that replaces a host's key,
+must match, for Ansible's connection and for the stacks' files it sends
+with rsync. `infra-run setup` is the only command that replaces a host's key,
 because a rebuilt VM has a new one. For a host at home, check the key by hand
 once ([Taking over a host at home](#taking-over-a-host-at-home)); for the
 runner, after every reinstall ([The runner](#the-runner)).
@@ -579,8 +580,8 @@ tests/run.sh
   - a failed host skipping its dependents, with an encrypted Pushover;
   - a failed backup skipping the upgrade;
   - a removed stack being taken down;
-  - check mode changing nothing, on a host Ansible has not configured yet
-    too;
+  - check mode comparing the host with the stacks as they are now, and
+    changing nothing, on a host Ansible has not configured yet too;
   - a host with no backup setting up no Borg client and making no backup;
   - an empty key list being refused.
 

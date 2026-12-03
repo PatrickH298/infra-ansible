@@ -464,11 +464,20 @@ pass "removed stack taken down, the other untouched"
 step "Check mode changes nothing"
 before_web=$(on panda docker inspect -f '{{.Id}}' web-web-1)
 archives=$(on panda borg-run list --short | wc -l)
+# The check compares the host with the stacks as they are now: a new commit,
+# and no stage left on Pi, as before a host's first check.
+printf '# a change the check must see\n' >>"$TEST_WORK/repos/stack-web/compose.yaml"
+commit "$TEST_WORK/repos/stack-web" "a change the check must see"
+rm -rf "$INFRA_CACHE_DIR/stage/panda"
 infra_run daily --check panda || fail "check-mode daily run"
-[[ $(result_field panda status) == ok ]] || fail "check mode: $(result_field panda status)"
+[[ $(result_field panda status) == ok ]] ||
+  fail "check mode: $(result_field panda status) in $(result_field panda step): $(result_field panda message)"
+grep -q '^# a change the check must see$' "$INFRA_CACHE_DIR/stage/panda/web/compose.yaml" ||
+  fail "check mode compared the host with an old stage, or none"
+on panda grep -rq '^# a change the check must see$' /opt/stacks && fail "check mode sent the new files to the host"
 [[ $(on panda docker inspect -f '{{.Id}}' web-web-1) == "$before_web" ]] || fail "check mode restarted a stack"
 [[ $(on panda borg-run list --short | wc -l) == "$archives" ]] || fail "check mode made a backup"
-pass "check mode ran the daily run and changed nothing"
+pass "check mode staged the current stacks on Pi, and changed nothing on the host"
 
 step "A host with no backup"
 # backup_method: none, as on the runner: the daily run as usual, but no Borg

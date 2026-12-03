@@ -26,9 +26,13 @@
     key: docker
   when: stacks_names | length > 0
 
+# In check mode too: the stage is Pi's cache, not the host, and the check
+# compares it with the host. Without it a check would send last run's tree,
+# or none before a host's first run.
 - name: Build each stack's tree on Pi
   delegate_to: localhost
   become: false
+  check_mode: false
   block:
     - name: Create the stage directory
       ansible.builtin.file:
@@ -75,6 +79,9 @@
     group: false
     # synchronize connects as Pi's user; on Pi itself it is local.
     use_ssh_args: true
+    # Its own SSH connection checks the host's key in Pi's known_hosts, as
+    # Ansible's does. Its default would accept any key and keep none.
+    verify_host: true
 
 - name: The stacks' datasets
   ansible.builtin.include_tasks: datasets.yml
