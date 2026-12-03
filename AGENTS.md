@@ -64,7 +64,10 @@ Related repositories:
 - **Check mode stays safe and useful.** Commands that change something are
   skipped in check mode. Read-only commands whose output later tasks need set
   `check_mode: false`. `infra-run daily --check <host>` is how a host at home
-  is reviewed before Ansible takes it over.
+  is reviewed before Ansible takes it over, so it must pass on a host where
+  nothing the run installs exists yet. A task that needs what the run would
+  install (a new systemd unit, a new Borg client) is skipped in check mode
+  when that would change. The end-to-end test's first scenario checks it.
 
 ## Layout
 

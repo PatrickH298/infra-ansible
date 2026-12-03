@@ -76,8 +76,19 @@
             tasks_from: down
           when: infra_uses_stacks
 
+        # In check mode, on a host whose Borg client this run would install
+        # or change (roles/borg), borg-run and its settings are not there
+        # yet: only the real run can open the repository.
+        - name: Leave the backup to the real run
+          ansible.builtin.debug:
+            msg: >-
+              Check mode: this run would install or change the Borg client, so
+              only the real run can open the repository. The backup and the
+              upgrade after it are checked as if the backup succeeded.
+          when: borg_client_pending | default(false)
+
         - name: Back up with the apps stopped
-          when: backup_method | default('borg') == 'borg'
+          when: backup_method | default('borg') == 'borg' and not (borg_client_pending | default(false))
           block:
             - name: "Step: backup"
               ansible.builtin.set_fact:

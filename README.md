@@ -447,6 +447,13 @@ Panda and Nexus are taken over in place:
    infra-run daily --check panda
    ```
 
+   Check mode installs nothing, so it cannot try what the run would install:
+   it does not start the new heartbeat timer, and it cannot open the Borg
+   repository with a Borg client the run would set up. It says so, and the
+   real run does both. It needs `python3-apt` on the host, which Debian
+   usually has: if the check says it is missing, `sudo apt install
+   python3-apt` there.
+
 5. Then for real, in a quiet moment: `infra-run daily panda`.
 
 Stacks move to `/opt/stacks/<name>` with the same Compose project names, so
@@ -572,7 +579,8 @@ tests/run.sh
   - a failed host skipping its dependents, with an encrypted Pushover;
   - a failed backup skipping the upgrade;
   - a removed stack being taken down;
-  - check mode changing nothing;
+  - check mode changing nothing, on a host Ansible has not configured yet
+    too;
   - a host with no backup setting up no Borg client and making no backup;
   - an empty key list being refused.
 

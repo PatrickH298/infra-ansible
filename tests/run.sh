@@ -229,6 +229,26 @@ pushovers() { grep -c '"/pushover"' "$TEST_WORK/requests.jsonl" 2>/dev/null || t
 
 # --- scenarios ---------------------------------------------------------------------------
 
+step "Check mode on a host Ansible has not configured yet"
+# How a host at home is reviewed before the takeover (README.md). Nothing the
+# run would install is there yet: the heartbeat and daily timers, the Borg
+# client. The check must pass, leave the backup to the real run, and write
+# none of them.
+# A Debian host at home has python3-apt, which the apt module needs in check
+# mode: it installs it itself only when it may change the host. The other
+# hosts stay without it, so their first real runs still install it.
+on pi sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-apt >/dev/null' ||
+  fail "could not install python3-apt on pi"
+infra_run daily --check pi || fail "check mode on a new host"
+[[ $(result_field pi status) == ok ]] ||
+  fail "check mode on a new host: $(result_field pi status) in $(result_field pi step): $(result_field pi message)"
+[[ $(result_field pi backup_failed) == False ]] ||
+  fail "check mode on a new host reported a failed backup: $(result_field pi backup_message)"
+for f in /etc/systemd/system/heartbeat.timer /etc/systemd/system/infra-daily.timer /usr/local/sbin/borg-run; do
+  on pi test -e "$f" && fail "check mode on a new host wrote $f"
+done
+pass "check mode on a new host: passes, leaves the backup to the real run, writes nothing"
+
 step "Setup of the cloud VM"
 infra_run setup authentik || fail "setup authentik"
 [[ $(running authentik proxy) -ge 1 && $(running authentik web) -ge 1 ]] || fail "stacks not running after setup"
