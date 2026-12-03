@@ -146,6 +146,13 @@ class StackList(unittest.TestCase):
         self.assertTrue(stacks.stack_errors([self.good(datasets=[{"name": "nvmepool"}])]))
         self.assertTrue(stacks.stack_errors([self.good(datasets=[dict(own, dirs=["../escape"])])]))
 
+    def test_mounts(self):
+        self.assertEqual(stacks.stack_errors([self.good(mounts=["/mnt/scratch", "/mnt/a-b/c_d.e"])]), [])
+        for bad in ("mnt/scratch", "/", "/mnt/scratch/", "/mnt//scratch", "/mnt/../etc", "/mnt/./x",
+                    "/mnt/scr atch", 7):
+            self.assertTrue(stacks.stack_errors([self.good(mounts=[bad])]), bad)
+        self.assertTrue(stacks.stack_errors([self.good(mounts="/mnt/scratch")]))
+
     def test_path(self):
         self.assertEqual(stacks.stack_errors([self.good(path="immich")]), [])
         self.assertTrue(stacks.stack_errors([self.good(path="../immich")]))

@@ -17,9 +17,10 @@ REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 RELPATH_RE = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._/-]*$")
 ABSPATH_RE = re.compile(r"^/\S+$")
 DATASET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*(/[A-Za-z0-9_.:-]+)+$")
+MOUNTPOINT_RE = re.compile(r"^(/[A-Za-z0-9._-]+)+$")
 STACK_KEYS = {
     "name", "repo", "ref", "path", "wait_timeout", "env", "files", "host_dirs", "secrets", "preserve",
-    "datasets", "shared_datasets",
+    "mounts", "datasets", "shared_datasets",
 }
 FILE_SOURCES = ("src", "private_src", "link")
 
@@ -37,6 +38,16 @@ def _relpath_ok(path):
 
 def _abspath_ok(path):
     return isinstance(path, str) and ABSPATH_RE.match(path) is not None and "/../" not in f"{path}/"
+
+
+def _mountpoint_ok(path):
+    # Compared with findmnt's list of mountpoints as written: no trailing /,
+    # no . or .. parts, nothing findmnt would escape.
+    return (
+        isinstance(path, str)
+        and MOUNTPOINT_RE.match(path) is not None
+        and not {".", ".."} & set(path.split("/"))
+    )
 
 
 def stack_errors(stacks):
@@ -105,6 +116,13 @@ def stack_errors(stacks):
         for path in stack.get("preserve") or []:
             if not _relpath_ok(path):
                 errors.append(f"{label}: preserve entries must be relative paths inside the stack")
+
+        mounts = stack.get("mounts") or []
+        if not isinstance(mounts, list):
+            errors.append(f"{label}: mounts must be a list of mountpoints")
+        elif not all(_mountpoint_ok(path) for path in mounts):
+            errors.append(f"{label}: every entry of mounts must be a mountpoint: an absolute path other than /, "
+                          "without a trailing /")
 
         for key in ("datasets", "shared_datasets"):
             for entry in stack.get(key) or []:
