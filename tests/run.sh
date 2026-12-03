@@ -450,6 +450,23 @@ infra_run daily --check panda || fail "check-mode daily run"
 [[ $(on panda borg-run list --short | wc -l) == "$archives" ]] || fail "check mode made a backup"
 pass "check mode ran the daily run and changed nothing"
 
+step "A host with no backup"
+# backup_method: none, as on the runner: the daily run as usual, but no Borg
+# client set up and no backup made. /etc/borg is moved away, so that a Borg
+# client set up again shows.
+mkdir -p "$TEST_WORK/inventory-nobackup"
+cp -r "$REPO/tests/inventory/." "$TEST_WORK/inventory-nobackup/"
+printf 'backup_method: none\n' >>"$TEST_WORK/inventory-nobackup/host_vars/panda.yml"
+archives=$(on panda borg-run list --short | wc -l)
+on panda mv /etc/borg /root/etc-borg
+INFRA_INVENTORY=$TEST_WORK/inventory-nobackup infra_run daily panda || fail "daily run with no backup"
+[[ $(result_field panda status) == ok ]] || fail "no backup: $(result_field panda status)"
+on panda test -e /etc/borg && fail "the Borg client was set up"
+on panda mv /root/etc-borg /etc/borg
+[[ $(on panda borg-run list --short | wc -l) == "$archives" ]] || fail "a backup was made"
+[[ $(running panda web) -ge 1 ]] || fail "panda's stack not running"
+pass "no Borg client, no backup; the rest of the daily run as usual"
+
 step "A key list with no key changes nothing"
 git -C "$TEST_WORK/repos/ssh-pubkeys" rm -q automation/pi-ansible.pub
 commit "$TEST_WORK/repos/ssh-pubkeys" "remove the key"

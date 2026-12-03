@@ -6,7 +6,7 @@ to change it without breaking a host.
 
 ## What this is
 
-Ansible for five hosts, run from Pi by `bin/infra-run`, daily at 05:00
+Ansible for six hosts, run from Pi by `bin/infra-run`, daily at 05:00
 America/New_York and by hand:
 
 | Host | What | Notes |
@@ -14,6 +14,7 @@ America/New_York and by hand:
 | authentik, bytebandit | Lightsail VMs | Terraform in cloud-infra creates them; `playbooks/setup.yml` configures them from scratch; state on the data disk at `/srv` |
 | panda | Technitium DNS, public stacks | Nexus and Pi resolve through it |
 | nexus | nexus-pub's stacks (Vaultwarden, Immich, Home Assistant…), Forgejo and the private stacks | Encrypted ZFS on root; never rebooted by Ansible |
+| runner | An OVH VPS for Forgejo's CI jobs | Outside the LAN; reinstalled by hand, then taken over by the daily run; no backup (`backup_method: none`) |
 | pi | The control node | Manages itself with `ansible_connection: local` |
 
 Related repositories:

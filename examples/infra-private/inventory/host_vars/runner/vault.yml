@@ -1,0 +1,4 @@
+# EXAMPLE ONLY: encrypt with ansible-vault before committing real values.
+# The runner has no backup (backup_method: none), so no Borg secrets and no
+# main.yml: only its heartbeat.
+vault_heartbeat_url: https://hc-ping.com/replace-me

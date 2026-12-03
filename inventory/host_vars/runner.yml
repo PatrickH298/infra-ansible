@@ -1,0 +1,25 @@
+# The runner: an OVH VPS (Debian 13, 2 vCPU, 4 GB) that runs Forgejo's CI
+# jobs, so code from a workflow never runs at home. It is outside the LAN and
+# reaches Forgejo as the internet does, through the router and Traefik on
+# Nexus (traefik-internal's personalpiallowlist lists its two addresses).
+# Nothing connects to it but SSH: Forgejo never calls it.
+#
+# stacks: what runs here, started in this order and stopped in reverse.
+# roles/stacks/README.md explains every key.
+
+# Forgejo's runner, once its stack exists.
+stacks: []
+
+# OVH names the VM after its service name; cloud-init, where the image has
+# it, would put that name back on every boot.
+base_manage_hostname: true
+base_cloud_init: true
+# A little swap, so a CI job's memory spike slows it down instead of
+# OOM-killing it.
+base_swap_size_mb: 2048
+
+maintenance_reboot: true
+
+# Nothing on it needs keeping: a broken or compromised runner is reinstalled
+# and set up again from here, never restored. No Borg client, no backup.
+backup_method: none

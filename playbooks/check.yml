@@ -1,6 +1,7 @@
 # Checks the inventory without connecting to any host: every host's stack
-# list, and maintenance_order (every host exactly once, dependencies earlier
-# in the order). CI runs it; so does infra-run before every run.
+# list and backup method, and maintenance_order (every host exactly once,
+# dependencies earlier in the order). CI runs it; so does infra-run before
+# every run.
 
 - name: Check maintenance_order
   hosts: localhost
@@ -28,10 +29,17 @@
         index_var: index
         label: "{{ item.host }}"
 
-- name: Check each host's stacks
+- name: Check each host
   hosts: all
   gather_facts: false
   tasks:
+    # Any other value would skip the backup and still set up Borg.
+    - name: Check the backup method
+      ansible.builtin.assert:
+        quiet: true
+        that: backup_method | default('borg') in ['borg', 'zfs', 'none']
+        fail_msg: "backup_method must be borg (the default), zfs (Nexus) or none (nothing to keep), not {{ backup_method | default('borg') }}."
+
     - name: Check the stack list
       ansible.builtin.include_role:
         name: stacks
