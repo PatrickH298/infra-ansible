@@ -70,6 +70,9 @@ Related repositories:
   when that would change. The end-to-end test's first scenario checks it.
   What runs on Pi alone (the stacks' stage, in Pi's cache) runs in check
   mode too: the check compares it with the host.
+  A command whose `chdir` only a real run creates gets
+  `when: not ansible_check_mode`: the module changes into it before it
+  skips itself in check mode.
 
 ## Layout
 
