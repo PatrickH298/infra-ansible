@@ -450,7 +450,7 @@ def daily_notifications(order, result):
         pushover(
             f"{host} needs a reboot",
             f"An update needs a reboot. infra-run stacks-down {host}, reboot"
-            + (", unlock over SSH" if host == "nexus" else "")
+            + (", unlock over SSH" if result.get("unlock_over_ssh") else "")
             + f", then infra-run stacks-up {host}.",
         )
 

@@ -75,7 +75,7 @@ Nexus's inventory). The private stacks' connections are in infra-private.
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
 | Your workstations | Pi, Panda, Nexus, Runner | TCP 22 | `admin`, break-glass maintenance |
-| Your workstations | Nexus | Dropbear's port in the initramfs | Unlocking Nexus after a reboot |
+| Your workstations | Nexus, Pi | Dropbear's port in the initramfs | Unlocking Nexus or Pi after a reboot |
 
 ## DNS records this depends on
 

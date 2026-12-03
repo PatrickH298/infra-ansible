@@ -17,6 +17,7 @@
         'needs_reboot': upgrade_needs_reboot | default(false),
         'rebooted': upgrade_rebooted | default(false),
         'reboot_last': maintenance_reboot_last | default(false),
+        'unlock_over_ssh': maintenance_unlock_over_ssh | default(false),
         'deployed': (stacks_to_deploy | default(infra_stack_names)) if infra_status | default('') == 'ok' else [],
       } | to_nice_json }}
   delegate_to: localhost

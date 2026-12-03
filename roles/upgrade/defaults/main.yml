@@ -1,5 +1,10 @@
 # Reboot in the daily window when an update asks for it
-# (/run/reboot-required). Nexus never: booting needs its unlock passphrase.
+# (/run/reboot-required). Nexus and Pi never: booting needs their unlock
+# passphrase. Pushover says when one needs a reboot, and with
+# maintenance_unlock_over_ssh (read by infra-run, through
+# playbooks/tasks/result.yml), that it must be unlocked over SSH after it.
+# maintenance_reboot_last: the control node, managed without SSH, reboots
+# itself after the whole daily run instead (infra-run).
 maintenance_reboot: false
 # How long a reboot may take before the host counts as failed.
 upgrade_reboot_timeout: 1200

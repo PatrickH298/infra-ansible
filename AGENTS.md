@@ -15,7 +15,7 @@ America/New_York and by hand:
 | panda | Technitium DNS, public stacks | Nexus and Pi resolve through it |
 | nexus | nexus-pub's stacks (Vaultwarden, Immich, Home Assistant…), Forgejo and the private stacks | Encrypted ZFS on root; never rebooted by Ansible |
 | runner | An OVH VPS for Forgejo's CI jobs | Outside the LAN; reinstalled by hand, then taken over by the daily run; no backup (`backup_method: none`) |
-| pi | The control node | Manages itself with `ansible_connection: local` |
+| pi | The control node | Manages itself with `ansible_connection: local`; encrypted root, never rebooted by Ansible |
 
 Related repositories:
 - **cloud-infra**: Terraform, and the minimal `user_data`.
@@ -56,9 +56,11 @@ Related repositories:
   fail without stopping a stack (configure, stage, pull) comes before the
   stop. After the stop, a failure starts the stacks again (`daily.yml`'s
   rescue). A failed Borg backup skips the upgrade but is not a host failure.
-- **Reboots.** Nexus is never rebooted by Ansible (it needs its unlock
-  passphrase). Pi reboots itself only at the end of the daily run, and only
-  when its inventory entry uses `ansible_connection: local`.
+- **Reboots.** Nexus and Pi are never rebooted by Ansible: each needs its
+  unlock passphrase, over SSH (`maintenance_unlock_over_ssh`). A control node
+  without one may reboot itself, only at the end of the daily run
+  (`maintenance_reboot_last`), and only when its inventory entry uses
+  `ansible_connection: local`.
 - **Check mode stays safe and useful.** Commands that change something are
   skipped in check mode. Read-only commands whose output later tasks need set
   `check_mode: false`. `infra-run daily --check <host>` is how a host at home

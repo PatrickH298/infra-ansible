@@ -390,6 +390,7 @@ docker_daemon_extra:
 # Booting needs the unlock passphrase (over SSH, dropbear in the initramfs),
 # so Ansible never reboots Nexus: Pushover says when an update needs it.
 maintenance_reboot: false
+maintenance_unlock_over_ssh: true
 
 # Nexus is backed up from ZFS snapshots instead of with its apps stopped: the
 # snapshot is taken while they are stopped, and Borg reads it after they are
