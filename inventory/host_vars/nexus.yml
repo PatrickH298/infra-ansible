@@ -186,6 +186,24 @@ stacks:
         group: 4115
         content: "{{ vault_bytedav_htpasswd }}"
 
+  - name: komga
+    repo: *nexus_pub
+    ref: main
+    path: komga
+    datasets:
+      - name: nvmepool/encrypted-parent/docker-volumes/komga
+        dirs:
+          # Komga's database and settings, owned by its uid.
+          - path: data
+            owner: "2002"
+            group: "2000"
+      # Manga with an off-site copy.
+      - name: hddpool/encrypted-parent/group-replicated/komga
+        dirs: [manga-replicated]
+    shared_datasets:
+      - name: hddpool/encrypted-parent/bb-media
+        dirs: [media/manga, media/books]
+
   - name: librespeed
     repo: *nexus_pub
     ref: main

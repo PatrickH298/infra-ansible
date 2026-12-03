@@ -33,6 +33,7 @@ services:
       traefik-ipvalet:
         # ip-valet's IPVALET_DASHBOARD_TRUSTED_PROXIES.
         ipv4_address: 172.18.201.2
+      traefik-komga: {}
       traefik-librespeed: {}
       traefik-paperless: {}
       traefik-uptime-kuma: {}
@@ -75,6 +76,9 @@ networks:
       config:
         - subnet: 172.18.201.0/24
           ip_range: 172.18.201.128/25
+  traefik-komga:
+    name: traefik-komga
+    internal: true
   traefik-librespeed:
     name: traefik-librespeed
     internal: true
