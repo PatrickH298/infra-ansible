@@ -1,7 +1,7 @@
 # The runner: an OVH VPS (Debian 13, 2 vCPU, 4 GB) that runs Forgejo's CI
 # jobs, so code from a workflow never runs at home. It is outside the LAN and
-# reaches Forgejo as the internet does, through the router and Traefik on
-# Nexus (traefik-internal's personalpiallowlist lists its two addresses).
+# reaches Forgejo as the internet does, through the router (which forwards
+# its two addresses) and Traefik on Nexus.
 # Nothing connects to it but SSH: Forgejo never calls it.
 #
 # stacks: what runs here, started in this order and stopped in reverse.
