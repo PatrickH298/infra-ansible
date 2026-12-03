@@ -7,8 +7,31 @@
 # stacks: what runs here, started in this order and stopped in reverse.
 # roles/stacks/README.md explains every key.
 
-# Forgejo's runner, once its stack exists.
-stacks: []
+stacks:
+  # Forgejo's runner: takes CI jobs from Forgejo and runs each in a new
+  # container, with this host's Docker (runner-pub's README.md).
+  - name: forgejo-runner
+    repo: https://github.com/PatrickH298/runner-pub
+    ref: main
+    path: forgejo-runner
+    files:
+      - path: secrets/runner.json
+        link: /srv/secrets/forgejo-runner/runner.json
+    host_dirs:
+      - path: /srv/secrets/forgejo-runner
+        mode: "0700"
+    secrets:
+      # The runner's registration: Forgejo's address, the UUID and the
+      # secret Forgejo registered it with (runner-pub's
+      # forgejo-runner/secrets/README.md). Readable by the runner's uid
+      # alone: with it, anyone could take the runner's jobs.
+      - path: /srv/secrets/forgejo-runner/runner.json
+        owner: 24182
+        group: 24182
+        content: >-
+          {{ {'name': 'runner', 'address': 'https://forgejo.holderhub.net',
+              'uuid': vault_forgejo_runner_uuid,
+              'token': vault_forgejo_runner_token} | to_json }}
 
 # OVH names the VM after its service name; cloud-init, where the image has
 # it, would put that name back on every boot.

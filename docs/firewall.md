@@ -26,7 +26,7 @@ addresses are not static and are not used between them.
 | Pi | Panda, Nexus | TCP 22 | Ansible over SSH, every run |
 | Pi | Authentik, Bytebandit | TCP 22 | Ansible over SSH, every run |
 | Pi | Runner (135.148.138.62) | TCP 22 | Ansible over SSH, every run, across the internet |
-| Runner | Internet | TCP 80 and 443 | Package updates (Debian, Docker), container images, the healthchecks.io heartbeat; and what CI jobs fetch (GitHub, PyPI, Ansible Galaxy) |
+| Runner | Internet | TCP 80 and 443 | Package updates (Debian, Docker), container images (the runner's from data.forgejo.org, the jobs' from ghcr.io), the healthchecks.io heartbeat; and what CI jobs fetch (actions, GitHub, PyPI, Ansible Galaxy, base images) |
 | Pi | Panda | UDP and TCP 53 | Pi's DNS (it finds Forgejo there), and Panda's health check |
 | Nexus | Panda | UDP and TCP 53 | Nexus's DNS. Same subnet (10.10.10.0/24): only if the firewall filters inside it |
 | Pi | Nexus | TCP 443 | Forgejo, through Traefik: infra-private, before every run (Traefik's `personalpiallowlist` lets Pi's address in) |
@@ -57,7 +57,7 @@ Nexus's inventory). The private stacks' connections are in infra-private.
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
 | Internet, only the addresses in the router's `ipvalet-ipv4` and `ipvalet-ipv6` lists | Nexus | TCP 443, and 80 (redirected to 443) | Traefik, forwarded by the router. ip-valet's UniFi worker keeps the lists: the addresses authentik's users sign in from. Each application also has its own allowlist |
-| Runner, both its addresses (135.148.138.62, 2604:2dc0:101:200::1ade) | Nexus | TCP 443 | Forgejo, through Traefik, forwarded by the router: the runner asks it for CI jobs, and the jobs clone from it. `forgejo.holderhub.net` resolves publicly to the home connection, over IPv4 and IPv6, and traefik-internal's `personalpiallowlist` lets these two addresses in. Forgejo never connects to the runner |
+| Runner, both its addresses (135.148.138.62, 2604:2dc0:101:200::1ade) | Nexus | TCP 443 | Forgejo, through Traefik, forwarded by the router: the runner asks it for CI jobs, the jobs clone from it, and they push the images they build to its registry. `forgejo.holderhub.net` resolves publicly to the home connection, over IPv4 and IPv6, and traefik-internal's `personalpiallowlist` lets these two addresses in. Forgejo never connects to the runner |
 | Internet | Nexus | TCP 48000 | Traefik's mtls entry point, forwarded by the router: it accepts only clients with a holderhub certificate, refused in the TLS handshake |
 | Internet | Nexus | TCP 25565 | Minecraft, forwarded by the router |
 | Internet, and your devices on the LAN | Nexus | TCP 22000 | Syncthing, your devices' folders; forwarded by the router. Syncthing accepts only the devices it knows, by their certificates |

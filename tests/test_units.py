@@ -1,11 +1,13 @@
 """Unit tests for bin/: Pushover's encryption, infra-run's ordering, the
-stack-list check. Run with: python3 -m unittest discover -s tests -p 'test_*.py'
+stack-list check; and the runner's registration as its inventory writes it.
+Run with: python3 -m unittest discover -s tests -p 'test_*.py'
 """
 
 import base64
 import gzip
 import importlib.machinery
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -214,6 +216,34 @@ class CollectKeys(unittest.TestCase):
         bad = self.run_on({"a.pub": key, "b.pub": "ssh-ed25519 not-a-key\n"})
         self.assertNotEqual(bad.returncode, 0)
         self.assertEqual(bad.stdout, "")
+
+
+class RunnerRegistration(unittest.TestCase):
+    """The runner's registration, as its inventory entry writes it, is the
+    file Forgejo's runner reads: runner-pub's forgejo-runner/secrets/README.md,
+    whose smoke test runs the runner on a file of this shape."""
+
+    def test_entry_writes_the_registration_the_runner_reads(self):
+        import jinja2
+        import yaml
+
+        inventory = yaml.safe_load((REPO / "inventory/host_vars/runner.yml").read_text())
+        entry = next(s for s in inventory["stacks"] if s["name"] == "forgejo-runner")
+        path = "/srv/secrets/forgejo-runner/runner.json"
+        secret = next(s for s in entry["secrets"] if s["path"] == path)
+
+        env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+        env.filters["to_json"] = json.dumps
+        rendered = env.from_string(secret["content"]).render(
+            vault_forgejo_runner_uuid="the-uuid", vault_forgejo_runner_token="the-token")
+        self.assertEqual(json.loads(rendered), {
+            "name": "runner", "address": "https://forgejo.holderhub.net",
+            "uuid": "the-uuid", "token": "the-token"})
+
+        # Readable by the runner's uid alone, and linked where the stack
+        # mounts it from.
+        self.assertEqual((secret["owner"], secret["group"], secret.get("mode", "0400")), (24182, 24182, "0400"))
+        self.assertIn({"path": "secrets/runner.json", "link": path}, entry["files"])
 
 
 if __name__ == "__main__":

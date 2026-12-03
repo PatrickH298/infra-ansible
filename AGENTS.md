@@ -23,7 +23,7 @@ Related repositories:
   `private_stacks`; `examples/infra-private/` shows its layout.
 - **ssh-pubkeys**: login keys.
 - **The stack repositories**: one compose project each, or several in a
-  directory each (panda-pub, nexus-pub).
+  directory each (panda-pub, nexus-pub, runner-pub).
 
 ## Rules that protect the hosts
 
@@ -95,15 +95,15 @@ Related repositories:
   needs `stack_errors` (in `roles/stacks/filter_plugins/stacks.py`) updated
   too, or every run refuses the stack. A repository holds one stack at its
   root (traefik-crowdsec, authentik-server, ipvalet-personal-deployment) or
-  several, one directory each, chosen with `path` (panda-pub, nexus-pub). Pi
-  fetches each repository and ref once, into the checkout `stack_checkout`
-  names.
+  several, one directory each, chosen with `path` (panda-pub, nexus-pub,
+  runner-pub). Pi fetches each repository and ref once, into the checkout
+  `stack_checkout` names.
 - **Service uids:** a stack whose container owns a secret runs as a uid and
   gid of its own, which no account and no other container uses on that host:
   24180 for Traefik (traefik-internal, on Panda and Nexus), 24181 for
-  wol-relay (Panda), and 20728 for Forgejo (Nexus), which it ran as before
-  infra-ansible. A new one takes the next number after 24181, and is listed
-  here.
+  wol-relay (Panda), 24182 for Forgejo's runner (the runner), and 20728 for
+  Forgejo (Nexus), which it ran as before infra-ansible. A new one takes the
+  next number after 24182, and is listed here.
 - **Nexus networking:** Docker's default bridge is `172.19.0.1/24`, its other
   networks come from `172.20.0.0/14` (`docker_daemon_extra` in
   `host_vars/nexus.yml`), and each network that needs static addresses gets

@@ -1,4 +1,7 @@
 # EXAMPLE ONLY: encrypt with ansible-vault before committing real values.
 # The runner has no backup (backup_method: none), so no Borg secrets and no
-# main.yml: only its heartbeat.
+# main.yml: its heartbeat, and the registration of Forgejo's runner
+# (runner-pub's README.md, "Registering the runner").
 vault_heartbeat_url: https://hc-ping.com/replace-me
+vault_forgejo_runner_uuid: replace-me
+vault_forgejo_runner_token: replace-me
