@@ -12,9 +12,10 @@ Nexus and Pi). Pi runs it:
 Terraform in [cloud-infra](https://github.com/PatrickH298/cloud-infra) creates
 the cloud resources. The compose repositories (traefik-crowdsec,
 authentik-server, ipvalet-personal-deployment, traefik-internal, panda-pub,
-nexus-pub and the rest) stay the source of truth for what each stack runs. A
-repository holds one stack, or several in a directory each (panda-pub: Panda's
-Technitium and wol-relay; nexus-pub: Nexus's public stacks).
+nexus-pub, runner-pub and the rest) stay the source of truth for what each
+stack runs. A repository holds one stack, or several in a directory each
+(panda-pub: Panda's Technitium and wol-relay; nexus-pub: Nexus's public
+stacks; runner-pub: Forgejo's runner).
 
 This repository is public. Secrets and Nexus's private stacks live in
 **infra-private**, on Forgejo on Nexus ([its layout](examples/infra-private/README.md)).
@@ -486,6 +487,19 @@ reaches Forgejo through the router and Traefik on Nexus, whose
 never connects to it; nothing does but SSH. `runner.holderhub.net` points at
 it (cloud-infra's Terraform, DNS only).
 
+Its one stack is Forgejo's runner, from
+[runner-pub](https://github.com/PatrickH298/runner-pub). Each job runs in a
+new container with the host's Docker socket, so jobs can build and push
+images. That makes a job root on the runner, which is why the runner is a
+VPS of its own with nothing worth keeping (runner-pub's README.md, "Who can
+run jobs here").
+
+The runner is registered with Forgejo once, by hand (runner-pub's README.md,
+"Registering the runner"). The registration is in the vault
+(`vault_forgejo_runner_uuid` and `vault_forgejo_runner_token`). The
+inventory writes it to `/srv/secrets/forgejo-runner/runner.json`, which only
+the runner's uid, 24182, can read.
+
 Nothing on it needs keeping, so it has no backup (`backup_method: none`): a
 broken or compromised runner is reinstalled, never restored. To install or
 reinstall it:
@@ -515,8 +529,11 @@ reinstall it:
    infra-run daily runner
    ```
 
-Its vault (infra-private, `host_vars/runner/vault.yml`) holds only its
-healthchecks.io heartbeat.
+Its vault (infra-private, `host_vars/runner/vault.yml`) holds its
+healthchecks.io heartbeat and the runner's registration. A reinstall keeps
+the registration: the daily run writes it again from the vault. After a
+compromise, register the runner again with a new secret first: whoever had
+the old one could take its jobs.
 
 ## Host keys
 
