@@ -68,6 +68,8 @@ Related repositories:
   nothing the run installs exists yet. A task that needs what the run would
   install (a new systemd unit, a new Borg client) is skipped in check mode
   when that would change. The end-to-end test's first scenario checks it.
+  What runs on Pi alone (the stacks' stage, in Pi's cache) runs in check
+  mode too: the check compares it with the host.
 
 ## Layout
 
@@ -87,6 +89,9 @@ Related repositories:
 
 - **Modules:** fully qualified names (`ansible.builtin.copy`). `command` with
   `argv` rather than `shell`; `changed_when` on every command.
+- **Host keys:** every SSH connection checks the host's key in Pi's
+  known_hosts. `synchronize` opens its own and by default accepts any key:
+  give it `verify_host: true` (a unit test checks).
 - **Variables:** prefixed with their role's name (`stacks_`, `borg_`, `zfs_`).
   Inventory settings shared across roles are the exception (`stacks`,
   `private_stacks`, `maintenance_reboot`); `.ansible-lint` allows those.

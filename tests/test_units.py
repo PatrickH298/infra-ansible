@@ -200,6 +200,32 @@ class StackList(unittest.TestCase):
         self.assertFalse(any("TOPSECRET" in e for e in errors))
 
 
+class HostKeys(unittest.TestCase):
+    def test_synchronize_checks_the_host_key(self):
+        # synchronize opens its own SSH connection, which by default accepts
+        # any host key: daily runs and syncs never do (README.md, "Host keys").
+        import yaml
+
+        def tasks(node):
+            if isinstance(node, list):
+                for item in node:
+                    yield from tasks(item)
+            elif isinstance(node, dict):
+                yield node
+                for value in node.values():
+                    yield from tasks(value)
+
+        found = []
+        for path in sorted([*REPO.glob("roles/**/*.yml"), *REPO.glob("playbooks/**/*.yml")]):
+            for task in tasks(yaml.safe_load(path.read_text())):
+                for module in ("ansible.posix.synchronize", "synchronize"):
+                    if module in task:
+                        found.append(path)
+                        args = task[module] or {}
+                        self.assertIs(args.get("verify_host"), True, f"{path.relative_to(REPO)}: {task.get('name')}")
+        self.assertTrue(found, "no synchronize task found: the test reads the wrong files")
+
+
 class ZfsNested(unittest.TestCase):
     def test_nested(self):
         self.assertTrue(zfs.zfs_nested(("pool/a", "pool/a/b")))
