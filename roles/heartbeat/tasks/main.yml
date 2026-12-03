@@ -28,11 +28,15 @@
   loop:
     - heartbeat.service
     - heartbeat.timer
+  register: heartbeat_units
   notify: Restart the heartbeat timer
 
+# Check mode writes no units: on a host that has none yet, systemd would not
+# know the timer. The real run starts it.
 - name: Start the heartbeat timer
   ansible.builtin.systemd_service:
     name: heartbeat.timer
     enabled: true
     state: started
     daemon_reload: true
+  when: not (ansible_check_mode and heartbeat_units is changed)

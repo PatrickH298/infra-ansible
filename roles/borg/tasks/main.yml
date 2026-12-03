@@ -7,6 +7,7 @@
   ansible.builtin.apt:
     name: [borgbackup, openssh-client]
     state: present
+  register: borg_client_package
 
 - name: Create /etc/borg
   ansible.builtin.file:
@@ -23,6 +24,7 @@
     owner: root
     group: root
     mode: "0600"
+  register: borg_client_key
   no_log: true
   diff: false
 
@@ -33,6 +35,7 @@
     owner: root
     group: root
     mode: "0644"
+  register: borg_client_known_hosts
 
 - name: Write the repository settings
   ansible.builtin.copy:
@@ -47,6 +50,7 @@
       BORG_RELOCATED_REPO_ACCESS_IS_OK=no
       BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=no
       BORG_HOSTNAME_IS_UNIQUE=yes
+  register: borg_client_env
   no_log: true
   diff: false
 
@@ -65,3 +69,15 @@
       . /etc/borg/env
       set +a
       exec borg "$@"
+  register: borg_client_wrapper
+
+# Check mode writes none of the above. When this run would install or change
+# the client, borg-run cannot open the repository with the settings the real
+# run writes: the daily run's check leaves the repository to the real run
+# (playbooks/daily.yml), rather than report a failed backup.
+- name: Note whether the client would change
+  ansible.builtin.set_fact:
+    borg_client_pending: >-
+      {{ ansible_check_mode
+         and ([borg_client_package, borg_client_key, borg_client_known_hosts, borg_client_env, borg_client_wrapper]
+              | select('changed') | list | length > 0) }}
