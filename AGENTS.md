@@ -124,7 +124,8 @@ Related repositories:
   - 24183: Syncthing, 24184: step-ca, 24185: suwayomi, 24186: Minecraft,
     24187: the authentik proxy outpost (Nexus, nexus-pub);
   - 24188: a private stack on Nexus (infra-private names it);
-  - 20728: Forgejo (Nexus), which it ran as before infra-ansible.
+  - 20728: Forgejo (Nexus), which it ran as before infra-ansible;
+  - 6952: Paperless (Nexus, nexus-pub), the same.
 
   A new one takes the next number after 24188, and is listed here (a
   private stack's by number only). The stack's repository checks it
