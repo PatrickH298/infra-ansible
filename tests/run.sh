@@ -479,6 +479,18 @@ on panda grep -rq '^# a change the check must see$' /opt/stacks && fail "check m
 [[ $(on panda borg-run list --short | wc -l) == "$archives" ]] || fail "check mode made a backup"
 pass "check mode staged the current stacks on Pi, and changed nothing on the host"
 
+step "Check mode before a host at home is taken over"
+# Its stacks run under their inventory names, but not from /opt/stacks, which
+# only a real run creates: the check must not need it.
+on panda mv /opt/stacks /root/stacks-before-takeover
+infra_run daily --check panda || fail "check mode before the takeover"
+[[ $(result_field panda status) == ok ]] ||
+  fail "check mode before the takeover: $(result_field panda status) in $(result_field panda step): $(result_field panda message)"
+on panda test -e /opt/stacks && fail "check mode created /opt/stacks"
+[[ $(on panda docker inspect -f '{{.Id}}' web-web-1) == "$before_web" ]] || fail "check mode restarted a stack"
+on panda mv /root/stacks-before-takeover /opt/stacks
+pass "check mode before the takeover: passes, creates nothing"
+
 step "A host with no backup"
 # backup_method: none, as on the runner: the daily run as usual, but no Borg
 # client set up and no backup made. /etc/borg is moved away, so that a Borg

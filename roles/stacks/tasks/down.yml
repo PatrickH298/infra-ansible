@@ -33,6 +33,10 @@
        | select('in', stacks_deployed_names + (stacks_names if stacks_staged | default(false) else [])) | list) }}
   register: stacks_down
   changed_when: "'Removed' in stacks_down.stderr or 'Stopped' in stacks_down.stderr"
+  # Check mode would skip the command anyway, but the module first changes
+  # into chdir: for a stack never deployed, the staged files, which a check
+  # never sends.
+  when: not ansible_check_mode
 
 - name: Remove the files of stacks no longer listed
   ansible.builtin.file:

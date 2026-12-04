@@ -581,7 +581,8 @@ tests/run.sh
   - a failed backup skipping the upgrade;
   - a removed stack being taken down;
   - check mode comparing the host with the stacks as they are now, and
-    changing nothing, on a host Ansible has not configured yet too;
+    changing nothing, on a host Ansible has not configured yet too, and
+    on one whose stacks run from elsewhere before the takeover;
   - a host with no backup setting up no Borg client and making no backup;
   - an empty key list being refused.
 

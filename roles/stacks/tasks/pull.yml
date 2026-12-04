@@ -8,3 +8,6 @@
     chdir: "{{ stacks_root }}/.next/{{ item }}"
   loop: "{{ stacks_to_deploy | default(stacks_names) }}"
   changed_when: false
+  # Check mode would skip the command anyway, but the module first changes
+  # into chdir, which a check never creates (it sends the stage dry).
+  when: not ansible_check_mode
