@@ -56,8 +56,8 @@ for entry in admin:1500:current-workstations ansible:1501:automation; do
     useradd -m -u "$uid" -g "$user" -s /bin/bash -p '*' "$user"
     echo "first-login: created $user"
   fi
-  # An existing account keeps its ids, groups, shell and password: it is only
-  # added to sudo.
+  # An existing account keeps its ids here: they cannot change while it runs
+  # this. Ansible's first run gives admin the uid in users_logins (roles/users).
   usermod -aG sudo "$user"
   printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$user" >"/etc/sudoers.d/10-$user.new"
   chmod 0440 "/etc/sudoers.d/10-$user.new"

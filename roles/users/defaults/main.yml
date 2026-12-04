@@ -2,8 +2,10 @@
 # allows them, with keys from Pi's checkout of ssh-pubkeys (ssh_pubkeys_dir):
 # every *.pub file in each one's key_dir.
 #
-# An account that exists already keeps its uid, gid, groups, shell and
-# password; Ansible only adds it to sudo.
+# An account that exists already gets the uid in users_logins and its own
+# group with that gid as its primary group, as if Ansible had created it. It
+# keeps its other groups, shell and password, and is added to sudo. The
+# account Ansible logs in as (ansible_user) keeps its ids.
 
 # Every other login account (uid 1000 to 59999), such as an image's default
 # user or a personal account: its password is locked, nothing else. It can
