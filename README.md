@@ -180,6 +180,9 @@ every repository while Panda's DNS is still up. Then each host in turn:
    Panda, Pi also asks Technitium a DNS query;
 8. on Nexus, **Borg from the snapshot**, apps running.
 
+With `borg_daily: false` in a host's inventory, the run makes no Borg backup
+and says so ([A first backup that takes days](#a-first-backup-that-takes-days)).
+
 Images are pulled before the stop, so the downtime covers only the backup or
 snapshot, the upgrade and any reboot. Nothing updates packages between windows:
 unattended-upgrades is removed.
@@ -356,6 +359,42 @@ sudo borg-run extract ::<archive> <path>
 `borg-run` is borg with that host's repository settings (`/etc/borg/env`,
 root only).
 
+### A first backup that takes days
+
+A host's first Borg backup uploads everything. On Nexus that takes about two
+days, and the daily run would wait for it: so would the hosts after Nexus,
+and the next day's run, which gives up after three hours. So the first backup
+runs by hand, and the daily run makes none while `borg_daily` is false in the
+host's inventory. It still sets up the Borg client, takes Nexus's snapshot and
+upgrades.
+
+1. The daily run takes the host over with `borg_daily: false`.
+2. On Nexus, in bash, mount that run's maintenance snapshot where the daily
+   run mounts it (the datasets are `zfs_maintenance_datasets` in
+   `inventory/host_vars/nexus.yml`), and back it up in a systemd unit, which
+   goes on after you log out:
+
+   ```bash
+   sudo borg-run info >/dev/null || sudo borg-run init --encryption=repokey-blake2 --make-parent-dirs
+   snap=maint-YYYY-MM-DD   # zfs list -H -t snapshot -o name nvmepool/home
+   mapfile -t paths < <(sudo zfs-maint mount "$snap" /mnt/backup hddpool/encrypted-parent/group-replicated nvmepool/encrypted-parent nvmepool/ROOT nvmepool/home)
+   sudo systemd-run --unit=borg-first --collect -E HOME=/root borg-run create --stats --one-file-system --exclude-caches --compression zstd,3 --lock-wait 600 '::nexus-{now:%Y-%m-%dT%H:%M:%S}' "${paths[@]}"
+   journalctl -fu borg-first
+   ```
+
+   The options, paths and archive name are the daily run's. Prune counts the
+   archive with the others, and the next daily backup skips the files that
+   have not changed since.
+3. If it stops (a reboot, the network), run the `systemd-run` line again,
+   after mounting again if Nexus rebooted. Borg keeps a checkpoint every 30
+   minutes and uploads only what is missing.
+4. When it is done: `sudo zfs-maint unmount /mnt/backup`, and `borg_daily`
+   back to true.
+
+On a host backed up with its apps stopped, the same with its `borg_paths`
+and no snapshot. The apps keep running: the next daily run makes the
+consistent backup, and reads only what changed.
+
 ## Pi
 
 Raspberry Pi OS Lite (Debian 13), with an encrypted root unlocked over SSH at
@@ -459,6 +498,10 @@ Panda and Nexus are taken over in place:
 Stacks move to `/opt/stacks/<name>` with the same Compose project names, so
 named volumes carry over. A stack whose compose file keeps state in relative
 paths beside it needs those paths moved, or listed under `preserve`.
+
+Nexus's first Borg backup takes about two days: it is taken over with
+`borg_daily: false`, and that backup runs by hand
+([A first backup that takes days](#a-first-backup-that-takes-days)).
 
 A project running under a name other than its inventory name keeps running:
 Ansible manages projects by their inventory names only. Take it down by hand

@@ -19,3 +19,12 @@ borg_compression: zstd,3
 borg_init_if_missing: true
 # Archives are named <inventory name>-<time>; prune only touches those.
 borg_archive_prefix: "{{ inventory_hostname }}"
+
+# Whether the daily run makes a Borg backup. false while a first backup that
+# takes days runs by hand instead (README.md, "A first backup that takes
+# days"): the daily run would hold every other host's run while it lasts. The
+# client is still set up, so borg-run works, and the daily run leaves the
+# repository alone (on Nexus, the snapshot mounts too); the rest of the run,
+# Nexus's snapshot and the upgrade included, goes on as usual. Set it back
+# once that backup is done.
+borg_daily: true

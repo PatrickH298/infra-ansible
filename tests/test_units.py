@@ -233,6 +233,32 @@ class ZfsNested(unittest.TestCase):
         self.assertFalse(zfs.zfs_nested(("pool/a", "pool/a")))
 
 
+class DailyBorgSwitch(unittest.TestCase):
+    """With borg_daily false, playbooks/daily.yml makes no Borg backup: with
+    the apps stopped, or (Nexus) from the snapshot."""
+
+    def test_both_backups_depend_on_borg_daily(self):
+        import yaml
+
+        def walk(node, conditions):
+            if isinstance(node, list):
+                for item in node:
+                    yield from walk(item, conditions)
+            elif isinstance(node, dict):
+                when = node.get("when", [])
+                here = conditions + (when if isinstance(when, list) else [when])
+                include = node.get("ansible.builtin.include_role")
+                if include and include.get("tasks_from") == "backup":
+                    yield include["name"], here
+                for key in ("tasks", "block", "rescue", "always"):
+                    yield from walk(node.get(key, []), here)
+
+        found = dict(walk(yaml.safe_load((REPO / "playbooks/daily.yml").read_text()), []))
+        self.assertEqual(set(found), {"borg", "zfs"})
+        for role, conditions in found.items():
+            self.assertTrue(any("borg_daily" in str(c) for c in conditions), f"{role}'s backup ignores borg_daily")
+
+
 class LoginUids(unittest.TestCase):
     def test_range(self):
         self.assertTrue(users.users_login_uid("1000"))

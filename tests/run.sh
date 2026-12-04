@@ -508,6 +508,24 @@ on panda mv /root/etc-borg /etc/borg
 [[ $(running panda web) -ge 1 ]] || fail "panda's stack not running"
 pass "no Borg client, no backup; the rest of the daily run as usual"
 
+step "A host whose daily Borg backup is off"
+# borg_daily: false, as on Nexus while its first backup runs by hand: the
+# client is still set up (/etc/borg is moved away, so that it shows), but the
+# daily run makes no backup, says so, and the rest of it goes on.
+mkdir -p "$TEST_WORK/inventory-borgoff"
+cp -r "$REPO/tests/inventory/." "$TEST_WORK/inventory-borgoff/"
+printf 'borg_daily: false\n' >>"$TEST_WORK/inventory-borgoff/host_vars/panda.yml"
+archives=$(on panda borg-run list --short | wc -l)
+on panda mv /etc/borg /root/etc-borg
+INFRA_INVENTORY=$TEST_WORK/inventory-borgoff infra_run daily panda >"$TEST_WORK/borg-off.log" 2>&1 || fail "daily run with Borg off"
+[[ $(result_field panda status) == ok ]] || fail "Borg off: $(result_field panda status)"
+on panda test -e /etc/borg/env || fail "the Borg client was not set up"
+on panda rm -rf /root/etc-borg
+grep -q 'borg_daily is false for panda' "$TEST_WORK/borg-off.log" || fail "the run did not say that Borg is off"
+[[ $(on panda borg-run list --short | wc -l) == "$archives" ]] || fail "a backup was made"
+[[ $(running panda web) -ge 1 ]] || fail "panda's stack not running"
+pass "Borg off: client set up, no backup, and the run says so"
+
 step "A key list with no key changes nothing"
 git -C "$TEST_WORK/repos/ssh-pubkeys" rm -q automation/pi-ansible.pub
 commit "$TEST_WORK/repos/ssh-pubkeys" "remove the key"
