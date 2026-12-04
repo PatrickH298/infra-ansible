@@ -48,8 +48,11 @@ Related repositories:
   - Ansible creates a stack's own datasets if missing and never changes or
     destroys any dataset. Shared datasets are always created by hand.
 - **Leave what exists alone.**
-  - An existing `admin` or `ansible` account keeps its uid, gid, groups,
-    shell and password; Ansible only adds it to `sudo`.
+  - An existing `admin` gets the ids in `users_logins` (uid 1500, its own
+    group with gid 1500 as primary group) and keeps its other groups, shell
+    and password; Ansible adds it to `sudo`. Nothing changes while a
+    process runs as it on the host. `ansible` keeps its ids: Ansible logs in
+    as it.
   - Other login accounts only have their passwords locked.
   - Directories inside datasets are created if missing, never changed.
 - **No downtime before it is needed.** In the daily run, everything that can
