@@ -140,11 +140,21 @@ stacks:
     path: paperless
     wait_timeout: 900
     datasets:
+      # The documents (media) too, moved by hand from
+      # hddpool/encrypted-parent/group-replicated/paperless. Borg backs
+      # them up here as well.
       - name: nvmepool/encrypted-parent/docker-volumes/paperless
-        dirs: [redis, postgress, data]
-      # The documents, with an off-site copy.
-      - name: hddpool/encrypted-parent/group-replicated/paperless
-        dirs: [media]
+        dirs:
+          - redis
+          - postgress
+          # Its data and documents, owned by its own uid: it runs
+          # rootless as 6952 (nexus-pub's compose file).
+          - path: data
+            owner: "6952"
+            group: "6952"
+          - path: media
+            owner: "6952"
+            group: "6952"
     secrets:
       # The database password must keep matching the database. Single quotes:
       # the providers' JSON is taken as it is.
