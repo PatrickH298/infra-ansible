@@ -14,7 +14,8 @@
 #   (Nexus)    Borg from the snapshot, apps running
 #
 # A failed Borg backup skips the upgrade and reboot, starts the apps and
-# sends a Pushover; the host still counts as healthy. Any other failure after
+# sends a Pushover; the host still counts as healthy. With borg_daily false
+# (roles/borg/defaults/main.yml) there is no Borg backup, and the run says so. Any other failure after
 # the stop starts the stacks again, then fails the host: infra-run sends a
 # Pushover and skips the hosts that depend on it.
 #
@@ -87,8 +88,18 @@
               upgrade after it are checked as if the backup succeeded.
           when: borg_client_pending | default(false)
 
+        - name: Say that this host's daily Borg backup is off
+          ansible.builtin.debug:
+            msg: >-
+              borg_daily is false for {{ inventory_hostname }}: no Borg backup in this run. Set it back to true
+              once the first backup by hand is done (README.md, "A first backup that takes days").
+          when: backup_method | default('borg') != 'none' and not borg_daily | default(true)
+
         - name: Back up with the apps stopped
-          when: backup_method | default('borg') == 'borg' and not (borg_client_pending | default(false))
+          when:
+            - backup_method | default('borg') == 'borg'
+            - not (borg_client_pending | default(false))
+            - borg_daily | default(true)
           block:
             - name: "Step: backup"
               ansible.builtin.set_fact:
@@ -159,7 +170,10 @@
 
         - name: Back up from the snapshot, apps running
           # In check mode there is no snapshot to mount.
-          when: backup_method | default('borg') == 'zfs' and not ansible_check_mode
+          when:
+            - backup_method | default('borg') == 'zfs'
+            - not ansible_check_mode
+            - borg_daily | default(true)
           block:
             - name: "Step: backup"
               ansible.builtin.set_fact:

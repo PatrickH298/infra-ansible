@@ -408,6 +408,10 @@ maintenance_unlock_over_ssh: true
 # snapshot is taken while they are stopped, and Borg reads it after they are
 # back up.
 backup_method: zfs
+# Off for the takeover: Nexus's first Borg backup takes about two days, so it
+# runs by hand from the first maintenance snapshot (README.md, "A first
+# backup that takes days"). Back to true once it is done.
+borg_daily: false
 
 # Each stack's named volumes are binds to datasets of its own: under
 # nvmepool/encrypted-parent/docker-volumes/<stack> for its state, and on
