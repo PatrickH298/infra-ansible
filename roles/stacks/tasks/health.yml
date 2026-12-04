@@ -1,5 +1,15 @@
 # The health check: every container of every stack running and healthy, or
 # finished successfully (one-shot containers), and, on Panda, DNS answering.
+#
+# Not in check mode: a check starts no stack, so it would wait for stacks the
+# real run starts, such as the stacks stopped before a takeover.
+
+- name: Leave the health check to the real run
+  ansible.builtin.debug:
+    msg: >-
+      Check mode starts no stack, so it does not check their health: the real run does, after it starts
+      them.
+  when: ansible_check_mode
 
 - name: Check each stack's containers
   ansible.builtin.command:
@@ -19,6 +29,7 @@
       == stacks_ps.stdout_lines | length
   retries: "{{ stacks_health_retries }}"
   delay: "{{ stacks_health_delay }}"
+  when: not ansible_check_mode
 
 - name: Ask this host's DNS server, from Pi
   ansible.builtin.command:
@@ -34,3 +45,4 @@
   until: stacks_dig.rc == 0 and stacks_dig.stdout | trim | length > 0
   retries: 12
   delay: 10
+  when: not ansible_check_mode
