@@ -1,0 +1,35 @@
+#!/bin/sh
+# Prints "<pid> <command>" for each process that stops usermod from changing
+# a uid: one running as that uid (real, effective or saved, in any thread),
+# under this system's root. A process under another root, such as a
+# container's, does not count, for usermod either (shadow's
+# lib/user_busy.c). The users role runs this before it changes a uid, so a
+# check run reports what the real run would refuse.
+#
+#   uid-busy <uid>
+set -eu
+
+uid=${1:-}
+case $uid in
+  '' | *[!0-9]*)
+    echo "uid-busy: not a uid: '$uid'" >&2
+    exit 2
+    ;;
+esac
+
+# Each process's root, then each thread's ids. A process that ends meanwhile
+# is left out, as usermod leaves it out.
+{
+  stat -L -c 'root %n %d:%i' /proc/[0-9]*/root 2>/dev/null || true
+  grep -H '^Uid:' /proc/[0-9]*/task/[0-9]*/status 2>/dev/null || true
+} | awk -v uid="$uid" -v root="$(stat -L -c %d:%i /)" '
+  $1 == "root" { split($2, p, "/"); if ($3 == root) host[p[3]] = 1; next }
+  { split($1, p, "/"); if ($2 == uid || $3 == uid || $4 == uid) busy[p[3]] = 1 }
+  END {
+    for (pid in busy) {
+      if (!(pid in host)) continue
+      comm = "?"
+      if ((getline line < ("/proc/" pid "/comm")) > 0) comm = line
+      print pid, comm
+    }
+  }' | sort -n

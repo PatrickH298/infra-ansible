@@ -186,9 +186,14 @@ done
 # --- first login (what cloud-infra's user_data does, or by hand at home) -----------
 
 step "First login on each host"
-# Panda already has an admin account, with its own ids, groups, shell and
-# password: Ansible must keep all of them and only add sudo.
-on panda sh -c 'useradd -m -u 1234 -g users -G audio -s /bin/sh admin && echo "admin:old-admin-password" | chpasswd'
+# Panda and Pi already have an admin account, with other ids than Ansible's
+# (1500, and a group admin with gid 1500): Ansible gives it those ids and
+# keeps its groups, shell and password. Panda's has its own group, as an
+# installer makes it, with a crontab; Pi's a shared primary group.
+on panda sh -c 'groupadd -g 1234 admin && useradd -m -u 1234 -g admin -G audio,users -s /bin/sh admin && echo "admin:old-admin-password" | chpasswd'
+on panda install -d /var/spool/cron/crontabs
+on panda install -m 0600 -o admin /dev/null /var/spool/cron/crontabs/admin
+on pi useradd -m -u 1235 -g users -s /bin/bash admin
 admin_before=$(on panda getent shadow admin | cut -d: -f2)
 # Panda's default user logs in with its own key: locked, not disabled.
 ssh-keygen -q -t ed25519 -N '' -C debian -f "$TEST_WORK/keys/debian"
@@ -239,9 +244,13 @@ step "Check mode on a host Ansible has not configured yet"
 # hosts stay without it, so their first real runs still install it.
 on pi sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-apt >/dev/null' ||
   fail "could not install python3-apt on pi"
+# Pi's admin is in use: the check says the run would refuse it, and goes on.
+docker exec -d infra-test-pi runuser -u admin -- sleep 600
 infra_run daily --check pi || fail "check mode on a new host"
 [[ $(result_field pi status) == ok ]] ||
   fail "check mode on a new host: $(result_field pi status) in $(result_field pi step): $(result_field pi message)"
+on pi pkill -u admin || fail "nothing ran as pi's admin"
+[[ $(on pi id -u admin) == 1235 ]] || fail "check mode changed admin's uid"
 [[ $(result_field pi backup_failed) == False ]] ||
   fail "check mode on a new host reported a failed backup: $(result_field pi backup_message)"
 for f in /etc/systemd/system/heartbeat.timer /etc/systemd/system/infra-daily.timer /usr/local/sbin/borg-run; do
@@ -280,7 +289,23 @@ done
 [[ $(running authentik web) -ge 1 ]] || fail "a refused stacks-down stopped something"
 pass "stacks-down refuses a group, a pattern and no target"
 
+step "An account in use keeps its ids"
+# A process of admin's on the host stops the run before anything changes.
+docker exec -d infra-test-panda runuser -u admin -- sleep 600
+infra_run sync panda && fail "sync changed the ids of an account in use"
+[[ $(result_field panda step) == keys ]] || fail "panda failed at $(result_field panda step), not keys"
+result_field panda message | grep -q 'admin has processes running' || fail "no word of admin's processes: $(result_field panda message)"
+[[ $(on panda id -u admin) == 1234 && $(on panda getent group admin | cut -d: -f3) == 1234 ]] || fail "admin's ids changed while in use"
+on panda pkill -u admin || fail "nothing ran as panda's admin"
+pass "an account in use: the run stops and changes nothing"
+
 step "Daily run, every host"
+# A process under another root, as in a container, running as admin's uid:
+# it does not stop the change, as it does not stop usermod.
+# shellcheck disable=SC2016 # expanded on panda
+on panda sh -c 'mkdir -p /root/jail && cp --parents /usr/bin/sleep $(ldd /usr/bin/sleep | grep -o "/[^ ]*") /root/jail'
+docker exec -d infra-test-panda chroot --userspec=1234:1234 /root/jail /usr/bin/sleep 600
+count=$(pushovers)
 infra_run daily || fail "daily run"
 for h in "${HOSTS[@]}"; do [[ $(result_field "$h" status) == ok ]] || fail "$h: $(result_field "$h" status)"; done
 grep -q '/ping/run-started' "$TEST_WORK/requests.jsonl" || fail "no run-started ping"
@@ -293,19 +318,28 @@ root_hash=$(sed -n "s/^vault_root_password_hash: '\(.*\)'$/\1/p" "$REPO/tests/pr
 for h in panda pi; do
   [[ $(on "$h" getent shadow root | cut -d: -f2) == "$root_hash" ]] || fail "$h: root's password is not the vault's hash"
 done
-[[ $(on panda id -u admin) == 1234 && $(on panda id -gn admin) == users ]] || fail "existing admin's uid or group changed"
+on panda pkill -u 1234 || fail "the process under another root did not run"
+for h in panda pi; do
+  [[ $(on "$h" id -u admin) == 1500 && $(on "$h" id -g admin) == 1500 && $(on "$h" id -gn admin) == admin ]] ||
+    fail "$h: admin is $(on "$h" id admin), not uid 1500 in its group admin, gid 1500"
+  [[ $(on "$h" stat -c %u:%g /home/admin /home/admin/.bashrc) == $'1500:1500\n1500:1500' ]] ||
+    fail "$h: admin's home did not follow its ids"
+  on "$h" id -nG admin | tr ' ' '\n' | grep -qx sudo || fail "$h: existing admin not added to sudo"
+  on "$h" id -nG admin | tr ' ' '\n' | grep -qx users || fail "$h: existing admin lost a group"
+done
 on panda id -nG admin | tr ' ' '\n' | grep -qx audio || fail "existing admin lost a group"
-on panda id -nG admin | tr ' ' '\n' | grep -qx sudo || fail "existing admin not added to sudo"
+[[ $(on panda stat -c %U /var/spool/cron/crontabs/admin) == admin ]] || fail "admin's crontab not given its new uid"
 [[ $(on panda getent passwd admin | cut -d: -f7) == /bin/sh ]] || fail "existing admin's shell changed"
+[[ $(on pi getent passwd admin | cut -d: -f7) == /bin/bash ]] || fail "existing admin's shell changed"
 [[ $(on panda getent shadow admin | cut -d: -f2) == "$admin_before" ]] || fail "existing admin's password changed"
 ssh -q -i "$TEST_WORK/keys/debian" -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile="$TEST_WORK/known_hosts" \
   "debian@${IP[panda]}" true || fail "a locked account cannot log in with its own key"
-pass "root's hash set at home; existing admin kept; other accounts locked, keys still work"
+pass "root's hash set at home; existing admins given Ansible's ids, the rest kept; other accounts locked, keys still work"
 on pi test -x /usr/local/bin/infra-run || fail "pi: infra-run wrapper"
 on pi systemctl is-enabled -q infra-daily.timer || fail "pi: daily timer"
 [[ $(on pi stat -c %a /home/ansible/.config/infra/notify.json) == 600 ]] || fail "pi: notify.json mode"
 on pi systemctl cat infra-daily.timer | grep -q 'OnCalendar=\*-\*-\* 05:00:00 America/New_York' || fail "pi: timer schedule"
-(($(pushovers) == 0)) || fail "a healthy run sent a Pushover"
+(($(pushovers) == count)) || fail "a healthy run sent a Pushover"
 # stack-web serves authentik and panda: fetched once. Plus stack-group.
 checkouts=$(find "$INFRA_CACHE_DIR/repos/stacks" -mindepth 1 -maxdepth 1 -type d | wc -l)
 ((checkouts == 2)) || fail "expected 2 checkouts, one per repository, found $checkouts"

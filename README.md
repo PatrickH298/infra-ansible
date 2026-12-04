@@ -92,8 +92,15 @@ Every host has two login users, both keys only with passwordless sudo:
 - `ansible`, for every run (Pi's key, `automation/`).
 
 Ansible creates `admin` and `ansible` where they are missing (uids 1500 and
-1501, a group of the same name, no password). An account that exists already
-keeps its uid, gid, groups, shell and password. Ansible only adds it to `sudo`.
+1501, a group of the same name and id, no password). An `admin` that exists
+already gets the same ids, so that it is the same account on every host: uid
+1500, and its own group `admin`, gid 1500, as its primary group. It keeps its
+other groups (its old primary group among them), shell and password, and
+Ansible adds it to `sudo`. The files in its home follow it; files elsewhere
+keep the old ids, and the run's output says how to find them. Its uid only
+changes while nothing on the host runs as it (a container does not count):
+otherwise the run stops before it changes anything, and says so. `ansible`
+keeps its ids, because Ansible logs in as it.
 
 Every other login account, such as a personal account on Nexus, has its
 password locked and nothing else changed. It can still log in over SSH with
@@ -493,7 +500,8 @@ Panda and Nexus are taken over in place:
    which the real run installs but a check cannot: if the check says one
    is missing, `sudo apt install python3-apt rsync` there.
 
-5. Then for real, in a quiet moment: `infra-run daily panda`.
+5. Then for real, in a quiet moment, logged out of `admin` on the host (its
+   uid changes if it is not 1500): `infra-run daily panda`.
 
 Stacks move to `/opt/stacks/<name>` with the same Compose project names, so
 named volumes carry over. A stack whose compose file keeps state in relative

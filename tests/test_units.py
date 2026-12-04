@@ -21,8 +21,10 @@ sys.path.insert(0, str(REPO / "bin"))
 sys.path.insert(0, str(REPO / "roles/stacks/filter_plugins"))
 sys.path.insert(0, str(REPO / "roles/zfs/test_plugins"))
 sys.path.insert(0, str(REPO / "roles/users/test_plugins"))
+sys.path.insert(0, str(REPO / "roles/users/filter_plugins"))
 
 import pushover_e2ee  # noqa: E402
+import renumber  # noqa: E402
 import stacks  # noqa: E402
 import users  # noqa: E402
 import zfs  # noqa: E402
@@ -266,6 +268,92 @@ class LoginUids(unittest.TestCase):
         self.assertFalse(users.users_login_uid("999"))
         self.assertFalse(users.users_login_uid("65534"))
         self.assertFalse(users.users_login_uid("x"))
+
+
+class Renumbering(unittest.TestCase):
+    """users_renumbering, from getent's facts: name -> [x, uid, gid, gecos, home, shell]
+    and name -> [x, gid, members]."""
+
+    LOGINS = [{"name": "admin", "uid": 1500}, {"name": "ansible", "uid": 1501}]
+    GROUPS = {"root": ["x", "0", ""], "users": ["x", "100", ""], "sudo": ["x", "27", "admin"]}
+
+    def renumber(self, passwd, groups, skip=()):
+        return renumber.users_renumbering(self.LOGINS, passwd, {**self.GROUPS, **groups}, skip)
+
+    def test_accounts_with_their_ids_or_missing_change_nothing(self):
+        passwd = {"admin": ["x", "1500", "1500", "", "/home/admin", "/bin/bash"]}
+        self.assertEqual(self.renumber(passwd, {"admin": ["x", "1500", ""]}), [])
+
+    def test_own_group_with_another_id(self):
+        # As on a host whose installer made admin: uid and group 1001.
+        passwd = {"admin": ["x", "1001", "1001", "", "/home/admin", "/bin/bash"]}
+        [found] = self.renumber(passwd, {"admin": ["x", "1001", ""]})
+        self.assertEqual(found["old_uid"], 1001)
+        self.assertEqual(found["old_gid"], 1001)
+        self.assertEqual(found["old_primary"], "admin")
+        self.assertTrue(found["uid_changes"])
+        self.assertTrue(found["group_changes"])
+        self.assertFalse(found["primary_changes"])
+        self.assertEqual(found["home"], "/home/admin")
+        self.assertEqual(found["taken"], [])
+
+    def test_shared_primary_group_and_no_own_group(self):
+        passwd = {"admin": ["x", "1234", "100", "", "/home/admin", "/bin/sh"]}
+        [found] = self.renumber(passwd, {})
+        self.assertIsNone(found["old_gid"])
+        self.assertEqual(found["old_primary"], "users")
+        self.assertFalse(found["group_changes"])
+        self.assertTrue(found["primary_changes"])
+
+    def test_only_the_group_differs(self):
+        passwd = {"admin": ["x", "1500", "100", "", "/home/admin", "/bin/bash"]}
+        [found] = self.renumber(passwd, {"admin": ["x", "1500", ""]})
+        self.assertFalse(found["uid_changes"])
+        self.assertFalse(found["group_changes"])
+        self.assertTrue(found["primary_changes"])
+
+    def test_ids_another_account_or_group_has(self):
+        passwd = {
+            "admin": ["x", "1001", "1001", "", "/home/admin", "/bin/bash"],
+            "alice": ["x", "1500", "1500", "", "/home/alice", "/bin/bash"],
+        }
+        [found] = self.renumber(passwd, {"admin": ["x", "1001", ""], "alice": ["x", "1500", ""]})
+        self.assertEqual(found["taken"], ["uid 1500 is alice's", "gid 1500 is group alice's"])
+
+    def test_skipped_account(self):
+        passwd = {"ansible": ["x", "1001", "1001", "", "/home/ansible", "/bin/bash"]}
+        self.assertEqual(self.renumber(passwd, {"ansible": ["x", "1001", ""]}, skip=["ansible"]), [])
+        self.assertEqual(len(self.renumber(passwd, {"ansible": ["x", "1001", ""]})), 1)
+
+
+@unittest.skipUnless(Path("/proc/self/status").exists(), "needs Linux's /proc")
+class UidBusy(unittest.TestCase):
+    """roles/users/files/uid-busy, on this machine's processes. That it leaves
+    out a process under another root is in the end-to-end test (it needs root)."""
+
+    script = REPO / "roles/users/files/uid-busy"
+
+    def busy(self, uid):
+        return subprocess.run([str(self.script), str(uid)], capture_output=True, text=True)
+
+    def test_lists_processes_of_the_uid(self):
+        with subprocess.Popen(["sleep", "30"]) as sleeper:
+            try:
+                result = self.busy(os.getuid())
+            finally:
+                sleeper.kill()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pids = {line.split()[0] for line in result.stdout.splitlines()}
+        self.assertIn(str(os.getpid()), pids)
+        self.assertIn(f"{sleeper.pid} sleep", result.stdout.splitlines())
+
+    def test_nothing_for_an_unused_uid(self):
+        result = self.busy(3999999)
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+
+    def test_refuses_what_is_not_a_uid(self):
+        self.assertEqual(self.busy("").returncode, 2)
+        self.assertEqual(self.busy("10x").returncode, 2)
 
 
 class CollectKeys(unittest.TestCase):
