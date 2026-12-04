@@ -525,9 +525,10 @@ infra_run daily --check panda || fail "check mode before the takeover"
   fail "check mode before the takeover: $(result_field panda status) in $(result_field panda step): $(result_field panda message)"
 on panda test -e /opt/stacks && fail "check mode created /opt/stacks"
 [[ $(on panda docker inspect -f '{{.State.Running}}' web-web-1) == false ]] || fail "check mode started a stopped stack"
-on panda docker start web-web-1 >/dev/null
-[[ $(on panda docker inspect -f '{{.Id}}' web-web-1) == "$before_web" ]] || fail "check mode restarted a stack"
+[[ $(on panda docker inspect -f '{{.Id}}' web-web-1) == "$before_web" ]] || fail "check mode recreated a stack"
+# Its files back first: the container binds its secret from there.
 on panda mv /root/stacks-before-takeover /opt/stacks
+on panda docker start web-web-1 >/dev/null
 pass "check mode before the takeover: passes with a stack stopped, creates and starts nothing"
 
 step "A host with no backup"
