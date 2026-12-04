@@ -2,10 +2,11 @@
 # root-owned files in /etc/ssh/authorized_keys/ (roles/sshd points sshd
 # there), and passwordless sudo.
 #
-# An account that already exists keeps its uid, gid, primary group, other
-# groups, shell and password: Ansible only adds it to sudo. An account
-# Ansible creates gets the uid in users_logins, a group of the same name and
-# id, bash, and no password.
+# An account Ansible creates gets the uid in users_logins, a group of the
+# same name and id, bash, and no password. An account that already exists
+# gets the same ids, so that admin is the same on every host; it keeps its
+# other groups, shell and password, and is added to sudo. The account Ansible
+# logs in as keeps its ids: they cannot change while it is logged in.
 
 - name: Read the user and group databases
   ansible.builtin.getent:
@@ -38,6 +39,144 @@
     users_missing: "{{ users_logins | map(attribute='name') | reject('in', ansible_facts.getent_passwd) | list }}"
     users_taken_uids: "{{ ansible_facts.getent_passwd.values() | map(attribute=1) | map('int') | list }}"
     users_taken_gids: "{{ ansible_facts.getent_group.values() | map(attribute=1) | map('int') | list }}"
+    users_renumber: >-
+      {{ users_logins | users_renumbering(ansible_facts.getent_passwd, ansible_facts.getent_group, [ansible_user]) }}
+
+- name: Say that the account Ansible logs in as keeps its ids
+  ansible.builtin.debug:
+    msg: >-
+      {{ ansible_user }}'s uid or group is not the one in users_logins. Ansible logs in as it, so it cannot
+      change them: change them by hand.
+  when: users_logins | users_renumbering(ansible_facts.getent_passwd, ansible_facts.getent_group) | selectattr('name', 'equalto', ansible_user) | length > 0
+
+# An existing account gets the ids in users_logins: before anything on the
+# host changes, its new ids must be free and it must have no process
+# running, or usermod refuses it.
+- name: Give the existing accounts the ids in users_logins
+  when: users_renumber | length > 0
+  block:
+    - name: Refuse ids another account or group has
+      ansible.builtin.assert:
+        quiet: true
+        that: users_renumber | map(attribute='taken') | flatten | length == 0
+        fail_msg: >-
+          {{ users_renumber | map(attribute='taken') | flatten | join('; ') }}. The ids in users_logins must be
+          free for {{ users_renumber | map(attribute='name') | join(' and ') }}. Nothing was changed. Free them by hand, and run again.
+
+    # Read-only, so in check mode too: a check reports what the run would refuse.
+    - name: Find the processes running as each account
+      ansible.builtin.script:
+        cmd: "uid-busy {{ item.old_uid }}"
+      register: users_busy
+      changed_when: false
+      check_mode: false
+      loop: "{{ users_renumber | selectattr('uid_changes') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Note the accounts in use
+      ansible.builtin.set_fact:
+        users_in_use: >-
+          {{ users_busy.results | default([]) | selectattr('stdout_lines')
+             | map(attribute='item.name') | list }}
+        # The first few, as "<pid> <command>".
+        users_in_use_processes: >-
+          {%- set found = users_busy.results | default([]) | map(attribute='stdout_lines') | flatten -%}
+          {{ found[:5] | join(', ') }}{{ ' and ' ~ (found | length - 5) ~ ' more' if found | length > 5 else '' }}
+
+    - name: Refuse to change the uid of an account in use
+      ansible.builtin.fail:
+        msg: >-
+          {{ users_in_use | join(' and ') }} has processes running ({{ users_in_use_processes }}), so its uid cannot change.
+          Nothing was changed. Log out of every session as {{ users_in_use | join(' and ') }} (loginctl terminate-user
+          ends what is left), then run again.
+      when: users_in_use | length > 0 and not ansible_check_mode
+
+    - name: Say that the real run would refuse an account in use
+      ansible.builtin.debug:
+        msg: >-
+          {{ users_in_use | join(' and ') }} has processes running ({{ users_in_use_processes }}): the real run will
+          refuse to change its uid, and stop. Log out of every session as {{ users_in_use | join(' and ') }} first.
+      when: users_in_use | length > 0 and ansible_check_mode
+
+    # usermod gives the files in the home the new uid.
+    - name: Give each account its uid
+      ansible.builtin.user:
+        name: "{{ item.name }}"
+        uid: "{{ item.uid }}"
+      loop: "{{ users_renumber | selectattr('uid_changes') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Give each account's own group its gid, or create it
+      ansible.builtin.group:
+        name: "{{ item.name }}"
+        gid: "{{ item.uid }}"
+      loop: "{{ users_renumber }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Find each account's home and crontab
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        get_checksum: false
+      register: users_paths
+      loop: >-
+        {{ users_renumber | map(attribute='home') | list
+           + users_renumber | map(attribute='name') | map('regex_replace', '^', '/var/spool/cron/crontabs/') | list }}
+
+    - name: Note which of them exist
+      ansible.builtin.set_fact:
+        users_paths_present: "{{ users_paths.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+
+    # groupmod keeps the group primary for its accounts, but leaves files with
+    # the old gid: in the home, they are the account's own.
+    - name: Give the files in each home the group's new gid
+      ansible.builtin.command:
+        argv: [find, "{{ item.home }}", -xdev, -gid, "{{ item.old_gid }}", -exec, chgrp, -h, "{{ item.uid }}", "{}", +]
+      changed_when: true
+      loop: "{{ users_renumber | selectattr('group_changes') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: item.home in users_paths_present
+
+    # The group it had stays one of its groups. usermod gives the files in the
+    # home that had that group the new one.
+    - name: Make each account's own group its primary group
+      ansible.builtin.user:
+        name: "{{ item.name }}"
+        group: "{{ item.name }}"
+        groups: "{{ [item.old_primary] if item.old_primary else omit }}"
+        append: true
+      loop: "{{ users_renumber | selectattr('primary_changes') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      # In check mode a group to create does not exist, and the module would fail.
+      when: not ansible_check_mode or item.old_gid is not none
+
+    # cron ignores a crontab its owner does not own.
+    - name: Give each account's crontab the new uid
+      ansible.builtin.command:
+        argv: [chown, "{{ item.name }}", "/var/spool/cron/crontabs/{{ item.name }}"]
+      changed_when: true
+      loop: "{{ users_renumber | selectattr('uid_changes') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: ("/var/spool/cron/crontabs/" ~ item.name) in users_paths_present
+
+    - name: Say which files keep the old ids
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.name }} gets uid and gid {{ item.uid }}, from {{ users_old | join(' and ') }}. Files outside
+          {{ item.home }} keep the old ids: find them on each filesystem (find <dir> -xdev {{ users_find | join(' -o ') }})
+          and change them by hand.
+      vars:
+        users_old: "{{ (['uid ' ~ item.old_uid] if item.uid_changes else []) + (['gid ' ~ item.old_gid] if item.group_changes else []) }}"
+        users_find: "{{ (['-uid ' ~ item.old_uid] if item.uid_changes else []) + (['-gid ' ~ item.old_gid] if item.group_changes else []) }}"
+      loop: "{{ users_renumber }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: item.uid_changes or item.group_changes
 
 - name: Create the accounts that do not exist yet
   when: users_missing | length > 0
@@ -78,8 +217,7 @@
       loop_control:
         label: "{{ item.name }}"
 
-# The one change to an existing account: membership of sudo, added to its
-# other groups, never replacing them.
+# Added to their other groups, never replacing them.
 - name: Add both accounts to sudo
   ansible.builtin.user:
     name: "{{ item.name }}"
