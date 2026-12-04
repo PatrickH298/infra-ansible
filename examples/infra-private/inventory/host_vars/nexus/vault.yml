@@ -16,7 +16,6 @@ vault_immich_db_password: replace-me
 vault_ipvalet_dashboard_api_key: replace-me
 vault_ipvalet_unifi_worker_key: replace-me
 vault_ipvalet_unifi_controller_key: replace-me
-vault_minecraft_cf_api_key: replace-me
 # Paperless's database password is "paperless" until changed in the database.
 vault_paperless_db_password: replace-me
 vault_paperless_secret_key: replace-me
