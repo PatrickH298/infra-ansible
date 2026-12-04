@@ -316,6 +316,8 @@ stacks:
     files:
       - path: secrets/dashboard_api_key
         link: /srv/secrets/ipvalet/dashboard_api_key
+      - path: secrets/dashboard_oidc_client_secret
+        link: /srv/secrets/ipvalet/dashboard_oidc_client_secret
       - path: secrets/unifi_worker_key
         link: /srv/secrets/ipvalet/unifi_worker_key
       - path: secrets/unifi_controller_key
@@ -329,6 +331,10 @@ stacks:
         owner: 65532
         group: 65532
         content: "{{ vault_ipvalet_dashboard_api_key }}"
+      - path: /srv/secrets/ipvalet/dashboard_oidc_client_secret
+        owner: 65532
+        group: 65532
+        content: "{{ vault_ipvalet_dashboard_oidc_client_secret }}"
       - path: /srv/secrets/ipvalet/unifi_worker_key
         owner: 65532
         group: 65532
@@ -337,6 +343,13 @@ stacks:
         owner: 65532
         group: 65532
         content: "{{ vault_ipvalet_unifi_controller_key }}"
+      # Who may sign in to the dashboard: authentik groups, comma-separated.
+      # The image reads no file for it, so Compose reads it from this env
+      # file. Single quotes: Compose takes the value as it is.
+      - path: /srv/secrets/ipvalet/dashboard.env
+        mode: "0600"
+        content: |
+          IPVALET_DASHBOARD_OIDC_ALLOWED_GROUPS='{{ vault_ipvalet_dashboard_oidc_allowed_groups }}'
 
   - name: cloudflareddns
     repo: *nexus_pub

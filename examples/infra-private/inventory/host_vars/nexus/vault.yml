@@ -14,6 +14,9 @@ vault_bytedav_htpasswd: |
 vault_cloudflare_ddns_token: replace-me
 vault_immich_db_password: replace-me
 vault_ipvalet_dashboard_api_key: replace-me
+vault_ipvalet_dashboard_oidc_client_secret: replace-me
+# authentik group names, comma-separated, with no single quote in them.
+vault_ipvalet_dashboard_oidc_allowed_groups: replace-me
 vault_ipvalet_unifi_worker_key: replace-me
 vault_ipvalet_unifi_controller_key: replace-me
 # Paperless's database password is "paperless" until changed in the database.
