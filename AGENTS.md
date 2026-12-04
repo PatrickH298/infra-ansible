@@ -96,6 +96,10 @@ Related repositories:
 
 - **Modules:** fully qualified names (`ansible.builtin.copy`). `command` with
   `argv` rather than `shell`; `changed_when` on every command.
+- **Line breaks in templates:** `join('\n')` works only in a double-quoted
+  YAML string, where YAML turns the `\n` into a line break. In a `|` block,
+  ansible-core writes it as a backslash and an `n`. There, put a value that
+  holds its own line breaks (a command's `stdout`), or use a `for` loop.
 - **Host keys:** every SSH connection checks the host's key in Pi's
   known_hosts. `synchronize` opens its own and by default accepts any key:
   give it `verify_host: true` (a unit test checks).

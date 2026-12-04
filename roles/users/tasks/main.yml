@@ -30,9 +30,10 @@
   loop_control:
     label: "{{ item.name }}"
 
+# As collect-keys printed them, one per line.
 - name: Keep each user's keys
   ansible.builtin.set_fact:
-    users_keys: "{{ dict(users_collected.results | map(attribute='item.name') | zip(users_collected.results | map(attribute='stdout_lines'))) }}"
+    users_keys: "{{ dict(users_collected.results | map(attribute='item.name') | zip(users_collected.results | map(attribute='stdout'))) }}"
 
 - name: Note which accounts exist already
   ansible.builtin.set_fact:
@@ -247,6 +248,9 @@
     group: root
     mode: "0755"
 
+# The keys as they are, one per line. Never join('\n') in a | block: there
+# ansible-core writes the \n as a backslash and an n, so every key after
+# the first became part of the first one's comment, and sshd ignored it.
 - name: Install each user's keys
   ansible.builtin.copy:
     dest: "/etc/ssh/authorized_keys/{{ item.name }}"
@@ -255,7 +259,7 @@
     mode: "0644"
     content: |
       # Managed by Ansible from ssh-pubkeys/{{ item.key_dir }}/. Local changes are overwritten.
-      {{ users_keys[item.name] | join('\n') }}
+      {{ users_keys[item.name] }}
   loop: "{{ users_logins }}"
   loop_control:
     label: "{{ item.name }}"
