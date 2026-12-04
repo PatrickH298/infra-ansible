@@ -495,8 +495,9 @@ Panda and Nexus are taken over in place:
 
    Check mode installs nothing, so it cannot try what the run would install:
    it does not start the new heartbeat timer, and it cannot open the Borg
-   repository with a Borg client the run would set up. It says so, and the
-   real run does both. It needs `python3-apt` and `rsync` on the host,
+   repository with a Borg client the run would set up. It starts no stack
+   either, so it does not check their health, and the stacks may be stopped
+   meanwhile. It says so, and the real run does all of it. It needs `python3-apt` and `rsync` on the host,
    which the real run installs but a check cannot: if the check says one
    is missing, `sudo apt install python3-apt rsync` there.
 
