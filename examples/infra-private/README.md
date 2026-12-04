@@ -59,7 +59,7 @@ Every variable the vault must define, and where it is used:
 | `vault_cloudflare_dns_token` | `authentik`, `bytebandit`, `panda`, `nexus` | The ingress's certificates; each host its own token |
 | `vault_wol_relay_config` | `panda` | wol-relay's whole `config.json`, tokens inline (panda-pub's `wol-relay/secrets/README.md`) |
 | `vault_forgejo_runner_uuid`, `vault_forgejo_runner_token` | `runner` | Forgejo's runner's registration: the UUID `forgejo-cli actions register` printed, and the secret it registered (runner-pub's README.md, "Registering the runner") |
-| `vault_authentik_outpost_token`, `vault_bytedav_htpasswd`, `vault_cloudflare_ddns_token`, `vault_immich_db_password`, `vault_ipvalet_dashboard_api_key`, `vault_ipvalet_unifi_worker_key`, `vault_ipvalet_unifi_controller_key`, `vault_minecraft_cf_api_key`, `vault_paperless_db_password`, `vault_paperless_secret_key`, `vault_paperless_oidc_providers` | `nexus` | nexus-pub's stacks (its README.md, "The vault") |
+| `vault_authentik_outpost_token`, `vault_bytedav_htpasswd`, `vault_cloudflare_ddns_token`, `vault_immich_db_password`, `vault_ipvalet_dashboard_api_key`, `vault_ipvalet_unifi_worker_key`, `vault_ipvalet_unifi_controller_key`, `vault_paperless_db_password`, `vault_paperless_secret_key`, `vault_paperless_oidc_providers` | `nexus` | nexus-pub's stacks (its README.md, "The vault") |
 | `vault_authentik_env` | `authentik` | `/srv/secrets/authentik.env`, whole |
 | `vault_ipvalet_postgres_password`, `vault_ipvalet_sso_web_api_key`, `vault_ipvalet_sso_web_oidc_client_secret`, `vault_ipvalet_outpost_token` | `bytebandit` | ip-valet's secrets; the database URL is built from the password |
 

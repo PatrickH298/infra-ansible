@@ -358,20 +358,7 @@ stacks:
           - path: data
             owner: "24186"
             group: "24186"
-    files:
-      - path: secrets/cf_api_key
-        link: /srv/secrets/minecraft/cf_api_key
-    host_dirs:
-      - path: /srv/secrets/minecraft
-        mode: "0700"
-    secrets:
-      # The server's uid reads it: the image reads the key after it stops
-      # being root.
-      - path: /srv/secrets/minecraft/cf_api_key
-        owner: 24186
-        group: 24186
-        mode: "0400"
-        content: "{{ vault_minecraft_cf_api_key }}"
+    # No secrets: the image includes a CurseForge API key for the modpack.
 
   # Renovate for the repositories on Forgejo, every hour. Its state is in
   # Forgejo: no dataset.
