@@ -211,16 +211,17 @@ stacks:
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/suwayomi
         dirs:
-          # Its database, settings and extensions, owned by the image's uid.
+          # Its database, settings and extensions, owned by its own uid
+          # (nexus-pub's compose file).
           - path: data
-            owner: "1000"
-            group: "1000"
+            owner: "24185"
+            group: "24185"
       # The downloads, with an off-site copy.
       - name: hddpool/encrypted-parent/group-replicated/suwayomi
         dirs:
           - path: downloads
-            owner: "1000"
-            group: "1000"
+            owner: "24185"
+            group: "24185"
 
   - name: syncthing
     repo: *nexus_pub
@@ -229,10 +230,11 @@ stacks:
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/syncthing
         dirs:
-          # Syncthing's configuration, keys and database, owned by its uid.
+          # Syncthing's configuration, keys and database, owned by its own uid
+          # (PUID and PGID in nexus-pub's compose file).
           - path: config
-            owner: "1000"
-            group: "1000"
+            owner: "24183"
+            group: "24183"
       # The folders, each a dataset of its own (so a run stops if one is not
       # mounted, rather than Syncthing finding it empty), with an off-site copy.
       - name: hddpool/encrypted-parent/group-replicated/syncthing
@@ -289,10 +291,10 @@ stacks:
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/step-ca
         dirs:
-          # The CA's keys and configuration, owned by its uid.
+          # The CA's keys and configuration, owned by its own uid.
           - path: data
-            owner: "1000"
-            group: "1000"
+            owner: "24184"
+            group: "24184"
 
   - name: ipvalet
     repo: *nexus_pub
@@ -350,7 +352,12 @@ stacks:
     wait_timeout: 900
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/minecraft
-        dirs: [data]
+        dirs:
+          # The world and settings, owned by the server's own uid (UID and
+          # GID in nexus-pub's compose file; the image chowns /data too).
+          - path: data
+            owner: "24186"
+            group: "24186"
     files:
       - path: secrets/cf_api_key
         link: /srv/secrets/minecraft/cf_api_key
@@ -358,7 +365,12 @@ stacks:
       - path: /srv/secrets/minecraft
         mode: "0700"
     secrets:
+      # The server's uid reads it: the image reads the key after it stops
+      # being root.
       - path: /srv/secrets/minecraft/cf_api_key
+        owner: 24186
+        group: 24186
+        mode: "0400"
         content: "{{ vault_minecraft_cf_api_key }}"
 
   # Renovate for the repositories on Forgejo, every hour. Its state is in
