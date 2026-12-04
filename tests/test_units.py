@@ -228,6 +228,45 @@ class HostKeys(unittest.TestCase):
         self.assertTrue(found, "no synchronize task found: the test reads the wrong files")
 
 
+class ServiceUids(unittest.TestCase):
+    # AGENTS.md, "Service uids": these Nexus stacks run as uids of their own
+    # (nexus-pub's compose files), so their dirs and secrets belong to them.
+    NEXUS = {"syncthing": 24183, "step-ca": 24184, "suwayomi": 24185, "minecraft": 24186}
+
+    def nexus_stacks(self):
+        import yaml
+
+        return yaml.safe_load((REPO / "inventory/host_vars/nexus.yml").read_text())["stacks"]
+
+    def test_own_uids_own_their_dirs_and_secrets(self):
+        stacks = {s["name"]: s for s in self.nexus_stacks()}
+        for name, uid in self.NEXUS.items():
+            stack = stacks[name]
+            owned = [d for ds in stack.get("datasets", []) for d in ds.get("dirs") or [] if isinstance(d, dict)]
+            owned += stack.get("secrets", [])
+            self.assertTrue(owned, f"{name}: nothing it owns")
+            for entry in owned:
+                self.assertEqual((str(entry.get("owner")), str(entry.get("group"))), (str(uid), str(uid)),
+                                 f"{name}: {entry['path']}")
+
+    def test_nothing_on_nexus_belongs_to_1000(self):
+        # Many images' default user: a stack that needs its own files gets a
+        # uid of its own instead (Uptime Kuma's embedded MariaDB chowns its own).
+        def owners(node):
+            if isinstance(node, list):
+                for item in node:
+                    yield from owners(item)
+            elif isinstance(node, dict):
+                if "owner" in node:
+                    yield node.get("path"), str(node["owner"])
+                for value in node.values():
+                    yield from owners(value)
+
+        for stack in self.nexus_stacks():
+            for path, owner in owners(stack):
+                self.assertNotEqual(owner, "1000", f"{stack['name']}: {path}")
+
+
 class ZfsNested(unittest.TestCase):
     def test_nested(self):
         self.assertTrue(zfs.zfs_nested(("pool/a", "pool/a/b")))
