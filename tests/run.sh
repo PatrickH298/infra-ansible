@@ -49,6 +49,7 @@ trap cleanup EXIT
 step "Keys and repositories in $TEST_WORK"
 mkdir -p "$TEST_WORK"/{keys,repos,pi/cache,pi/config}
 ssh-keygen -q -t ed25519 -N '' -C workstation -f "$TEST_WORK/keys/workstation"
+ssh-keygen -q -t ed25519 -N '' -C laptop -f "$TEST_WORK/keys/laptop"
 ssh-keygen -q -t ed25519 -N '' -C pi-ansible -f "$TEST_WORK/keys/pi"
 for h in "${HOSTS[@]}"; do ssh-keygen -q -t ed25519 -N '' -C "borg-$h" -f "$TEST_WORK/keys/borg-$h"; done
 
@@ -61,6 +62,7 @@ commit() { git -C "$1" add -A && git -C "$1" -c user.name=test -c user.email=tes
 
 mkdir -p "$TEST_WORK/repos/ssh-pubkeys"/{current-workstations,automation}
 cp "$TEST_WORK/keys/workstation.pub" "$TEST_WORK/repos/ssh-pubkeys/current-workstations/id_workstation.pub"
+cp "$TEST_WORK/keys/laptop.pub" "$TEST_WORK/repos/ssh-pubkeys/current-workstations/id_laptop.pub"
 cp "$TEST_WORK/keys/pi.pub" "$TEST_WORK/repos/ssh-pubkeys/automation/pi-ansible.pub"
 new_repo "$TEST_WORK/repos/ssh-pubkeys" "keys"
 cp -r "$REPO/tests/fixtures/stack-web" "$TEST_WORK/repos/stack-web"
@@ -335,6 +337,16 @@ on panda id -nG admin | tr ' ' '\n' | grep -qx audio || fail "existing admin los
 ssh -q -i "$TEST_WORK/keys/debian" -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile="$TEST_WORK/known_hosts" \
   "debian@${IP[panda]}" true || fail "a locked account cannot log in with its own key"
 pass "root's hash set at home; existing admins given Ansible's ids, the rest kept; other accounts locked, keys still work"
+# admin has two keys: each on a line of its own, and each lets admin in.
+for h in "${HOSTS[@]}"; do
+  [[ $(on "$h" ssh-keygen -l -f /etc/ssh/authorized_keys/admin | wc -l) == 2 ]] ||
+    fail "$h: admin's keys file does not hold its two keys, one per line"
+done
+for k in workstation laptop; do
+  ssh -q -i "$TEST_WORK/keys/$k" -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile="$TEST_WORK/known_hosts" \
+    "admin@${IP[panda]}" true || fail "admin cannot log in with its $k key"
+done
+pass "admin's keys installed one per line; each lets admin in"
 on pi test -x /usr/local/bin/infra-run || fail "pi: infra-run wrapper"
 on pi systemctl is-enabled -q infra-daily.timer || fail "pi: daily timer"
 [[ $(on pi stat -c %a /home/ansible/.config/infra/notify.json) == 600 ]] || fail "pi: notify.json mode"
