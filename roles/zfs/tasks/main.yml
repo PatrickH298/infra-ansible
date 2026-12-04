@@ -15,7 +15,21 @@
   ansible.builtin.apt:
     name: sanoid
     state: present
+  register: zfs_sanoid_package
 
+# Debian's package installs nothing under /etc (its defaults are in
+# /usr/share/sanoid): sanoid reads its settings from here.
+- name: Create sanoid's settings directory
+  ansible.builtin.file:
+    path: /etc/sanoid
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  register: zfs_sanoid_dir
+
+# In check mode the directory is not created, and the template refuses a
+# destination in a directory that does not exist.
 - name: Configure sanoid
   ansible.builtin.template:
     src: sanoid.conf.j2
@@ -23,12 +37,15 @@
     owner: root
     group: root
     mode: "0644"
+  when: not (ansible_check_mode and zfs_sanoid_dir is changed)
 
+# In check mode on a host without sanoid, its timer is not installed yet.
 - name: Run sanoid on its timer
   ansible.builtin.systemd_service:
     name: sanoid.timer
     enabled: true
     state: started
+  when: not (ansible_check_mode and zfs_sanoid_package is changed)
 
 - name: Install Ansible's snapshot helper
   ansible.builtin.copy:

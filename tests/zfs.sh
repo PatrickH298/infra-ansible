@@ -3,8 +3,9 @@
 # file-backed pools shaped like Nexus's: an encrypted parent that is never
 # mounted, nested children, and a second pool. Then, with
 # ANSIBLE_PLAYBOOK set to an ansible-playbook command, the stacks role's
-# dataset step (tests/zfs-datasets.yml). Needs root and ZFS (CI runs it on
-# the runner).
+# dataset step (tests/zfs-datasets.yml) and the zfs role (tests/zfs-role.yml),
+# which installs sanoid on this machine and configures it for these pools.
+# Needs root and ZFS, on a disposable machine (CI runs it on the runner).
 set -Eeuo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -16,6 +17,8 @@ pass() { echo "ok: $*"; }
 snaps() { zfs list -H -o name -t snapshot -r "$@" | sort; }
 
 cleanup() {
+  # sanoid, if the zfs role set it up, would snapshot the pools as they go.
+  systemctl stop sanoid.timer 2>/dev/null || true
   "$ZM" unmount "$MNT" 2>/dev/null || true
   zpool destroy -f zt-hdd 2>/dev/null || true
   zpool destroy -f zt-nvme 2>/dev/null || true
@@ -118,6 +121,23 @@ if [[ -n ${ANSIBLE_PLAYBOOK:-} ]]; then
   play >"$WORK/occupied.log" 2>&1 && fail "created a dataset over existing files"
   grep -q 'already holds files' "$WORK/occupied.log" || fail "no reason given for refusing"
   pass "refused to mount a new dataset over existing files"
+
+  # The zfs role: its check, as on a host without sanoid (Nexus before its
+  # takeover), passes and installs nothing; the run installs and configures
+  # sanoid. Debian's package creates no /etc/sanoid.
+  role() { ANSIBLE_CONFIG=$REPO/ansible.cfg $ANSIBLE_PLAYBOOK -i localhost, "$REPO/tests/zfs-role.yml" "$@"; }
+  if dpkg -s sanoid >/dev/null 2>&1; then
+    echo "sanoid is installed already: the check before its install is not tested here"
+  else
+    role --check >"$WORK/role-check.log" 2>&1 || { cat "$WORK/role-check.log"; fail "the zfs role in check mode, before sanoid is installed"; }
+    [[ -e /etc/sanoid ]] && fail "check mode created /etc/sanoid"
+    pass "the zfs role's check passes where sanoid is not installed yet, and installs nothing"
+  fi
+  role >"$WORK/role.log" 2>&1 || { cat "$WORK/role.log"; fail "the zfs role"; }
+  grep -qx '\[zt-nvme/enc\]' /etc/sanoid/sanoid.conf || fail "sanoid.conf does not list the frequent set"
+  systemctl is-active -q sanoid.timer || fail "sanoid's timer is not running"
+  role 2>&1 | grep -q 'changed=0 ' || fail "a second run of the zfs role changed something"
+  pass "the zfs role installs and configures sanoid, and starts its timer"
 fi
 
 echo "All ZFS helper tests passed."
