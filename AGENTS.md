@@ -75,7 +75,8 @@ Related repositories:
   mode too: the check compares it with the host.
   A command whose `chdir` only a real run creates gets
   `when: not ansible_check_mode`: the module changes into it before it
-  skips itself in check mode.
+  skips itself in check mode. A check starts no stack, so it skips the
+  health check, which would wait for stacks that are stopped.
 
 ## Layout
 
