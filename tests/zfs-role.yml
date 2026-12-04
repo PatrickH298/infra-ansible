@@ -1,0 +1,14 @@
+# The zfs role (roles/zfs: sanoid and zfs-maint) on this machine, for
+# tests/zfs.sh's pools. tests/zfs.sh runs it in check mode first, as on a host
+# where sanoid is not installed yet, then for real.
+- name: Nexus's ZFS snapshots
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    zfs_maintenance_datasets: [zt-hdd/group, zt-nvme/enc]
+    zfs_frequent_datasets: [zt-nvme/enc]
+  tasks:
+    - name: The zfs role
+      ansible.builtin.include_role:
+        name: zfs
