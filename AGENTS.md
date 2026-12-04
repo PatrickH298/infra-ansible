@@ -111,12 +111,22 @@ Related repositories:
   several, one directory each, chosen with `path` (panda-pub, nexus-pub,
   runner-pub). Pi fetches each repository and ref once, into the checkout
   `stack_checkout` names.
-- **Service uids:** a stack whose container owns a secret runs as a uid and
-  gid of its own, which no account and no other container uses on that host:
-  24180 for Traefik (traefik-internal, on Panda and Nexus), 24181 for
-  wol-relay (Panda), 24182 for Forgejo's runner (the runner), and 20728 for
-  Forgejo (Nexus), which it ran as before infra-ansible. A new one takes the
-  next number after 24182, and is listed here.
+- **Service uids:** a stack whose container owns a secret, or whose image
+  would run it as 1000 (many images' default user), runs as a uid and gid
+  of its own, which no account and no other container uses on that host:
+  - 24180: Traefik (traefik-internal, on Panda and Nexus);
+  - 24181: wol-relay (Panda);
+  - 24182: Forgejo's runner (the runner);
+  - 24183: Syncthing, 24184: step-ca, 24185: suwayomi, 24186: Minecraft,
+    24187: the authentik proxy outpost (Nexus, nexus-pub);
+  - 24188: a private stack on Nexus (infra-private names it);
+  - 20728: Forgejo (Nexus), which it ran as before infra-ansible.
+
+  A new one takes the next number after 24188, and is listed here (a
+  private stack's by number only). The stack's repository checks it
+  (`own_uid` in nexus-pub's and infra-private's `ci/check-compose.sh`).
+  Uptime Kuma keeps 1000: its embedded MariaDB requires it. The media
+  stacks in group 2000 share files and keep their ids.
 - **Nexus networking:** Docker's default bridge is `172.19.0.1/24`, its other
   networks come from `172.20.0.0/14` (`docker_daemon_extra` in
   `host_vars/nexus.yml`), and each network that needs static addresses gets
