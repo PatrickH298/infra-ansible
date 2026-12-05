@@ -15,7 +15,7 @@ concurrency:
 jobs:
   lint:
     name: Lint and checks
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -70,7 +70,7 @@ jobs:
   # independent, and waiting would add the lint job's time to every run.
   end-to-end:
     name: End-to-end (Debian 13 containers)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -89,7 +89,7 @@ jobs:
 
   zfs:
     name: ZFS snapshot helper
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
