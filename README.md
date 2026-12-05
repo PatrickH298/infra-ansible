@@ -6,8 +6,8 @@ Nexus and Pi). Pi runs it:
 
 - daily at 05:00 Eastern, the maintenance run: update, back up, upgrade,
   restart;
-- by hand, one host at a time: a sync, the setup of a new VM, stacks down and
-  up for a reboot.
+- by hand, one host at a time: a sync (of everything, or of the stacks only),
+  the setup of a new VM, stacks down and up for a reboot.
 
 Terraform in [cloud-infra](https://github.com/PatrickH298/cloud-infra) creates
 the cloud resources. The compose repositories (traefik-crowdsec,
@@ -44,7 +44,7 @@ IP addresses are fine here.
 | --- | --- |
 | `inventory/hosts.yml` | The hosts and their addresses |
 | `inventory/group_vars/`, `host_vars/` | Settings: maintenance order, stacks per host, backups |
-| `playbooks/` | `daily`, `sync`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`; `fetch` and `check`, which infra-run runs first |
+| `playbooks/` | `daily`, `sync`, `sync-stacks`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`; `fetch` and `check`, which infra-run runs first |
 | `roles/` | `base`, `data_disk`, `docker`, `users`, `sshd`, `heartbeat`, `borg`, `zfs`, `upgrade`, `stacks`, `control` |
 | `bin/infra-run` | What Pi runs: order, dependencies, notifications ([Runs](#runs)) |
 | `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
@@ -122,6 +122,7 @@ infra-run daily --check        # what the daily run would change, changing nothi
 infra-run daily panda          # one host's daily run, no notifications
 infra-run sync nexus           # deploy what changed on one host
 infra-run sync nexus --check   # what a sync would change
+infra-run sync-stacks nexus    # deploy what changed in the stacks, nothing else
 infra-run setup bytebandit     # set up a new or rebuilt cloud VM
 infra-run stacks-down nexus    # stop every stack on one host
 infra-run stacks-up nexus      # start them again and check their health
@@ -154,6 +155,12 @@ Technitium on Panda running.
    configuration did not change.
 
 A sync never upgrades, backs up or reboots.
+
+**Sync the stacks only**: `infra-run sync-stacks <host>` is a sync without
+step 1. Login users, their keys and sudo stay as they are, and only the stacks
+change. Use it to deploy a stack change when the keys step would stop a full
+sync, for example while `admin` has processes running and its ids must
+change. It takes `--check` like a sync, and on Nexus it snapshots first too.
 
 **Reboot a host by hand**: `infra-run stacks-down <host>`, reboot (on Nexus
 and Pi, unlock it over SSH through dropbear), then `infra-run stacks-up <host>`.
@@ -259,7 +266,7 @@ Two sets of ZFS snapshots, both recursive, configured in
 | --- | --- | --- | --- | --- |
 | `maint-YYYY-MM-DD` (`-2`, `-3`… for another run that day) | Ansible | Daily window, apps stopped | `hddpool/encrypted-parent/group-replicated`, `nvmepool/encrypted-parent`, `nvmepool/ROOT`, `nvmepool/home` | 30 |
 | `autosnap_…_frequently` | sanoid | Every 60 minutes | `hddpool`, `nvmepool/encrypted-parent` | 48 |
-| `sync-YYYY-MM-DD-HHMM` | Ansible | Before a manual sync, apps running | The maintenance datasets | 48 hours |
+| `sync-YYYY-MM-DD-HHMM` | Ansible | Before a manual sync (`sync` or `sync-stacks`), apps running | The maintenance datasets | 48 hours |
 
 - One `zfs snapshot -r` per pool takes all of that pool's maintenance datasets
   at the same instant. ZFS cannot take two pools in one command, and the apps
@@ -628,6 +635,7 @@ tests/run.sh
   drives them from the machine running the test. It checks:
   - setup and the daily run;
   - a sync that deploys only what changed;
+  - a stacks-only sync that leaves accounts alone, where a full sync stops;
   - stacks down and up on one host;
   - a failed host skipping its dependents, with an encrypted Pushover;
   - a failed backup skipping the upgrade;

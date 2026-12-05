@@ -1,0 +1,12 @@
+# A sync of one host's stacks alone: playbooks/sync.yml without its keys
+# step, so login users, their keys and sudo stay as they are. Snapshot first
+# on Nexus (apps running), then deploy the stacks whose files or secrets
+# changed, or that are not running, and take down stacks no longer listed.
+# No upgrades, backups or reboots.
+#
+#   infra-run sync-stacks <host>
+
+- name: Sync the stacks only
+  ansible.builtin.import_playbook: sync.yml
+  vars:
+    infra_sync_keys: false
