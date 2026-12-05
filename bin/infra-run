@@ -6,6 +6,8 @@
                                     depend on one that failed (the timer runs
                                     this at 05:00); with HOST, that host alone
   infra-run sync HOST [--check]     deploy what changed on one host
+  infra-run sync-stacks HOST [--check]
+                                    the same, stacks only: no keys step
   infra-run setup HOST              set up a new or rebuilt cloud VM (replaces
                                     its old SSH host key)
   infra-run stacks-down HOST [--stack NAME]...
@@ -534,6 +536,7 @@ def main():
     daily.add_argument("--check", action="store_true", help="check mode: show what would change, change nothing")
     for name, text in (
         ("sync", "deploy what changed on one host"),
+        ("sync-stacks", "deploy what changed in one host's stacks, nothing else"),
         ("setup", "set up a new or rebuilt cloud VM"),
         ("stacks-down", "stop every stack on one host"),
         ("stacks-up", "start every stack on one host"),
@@ -555,6 +558,7 @@ def main():
     command = {
         "daily": cmd_daily,
         "sync": cmd_single,
+        "sync-stacks": cmd_single,
         "setup": cmd_single,
         "stacks-down": cmd_single,
         "stacks-up": cmd_single,

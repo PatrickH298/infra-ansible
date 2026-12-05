@@ -584,3 +584,14 @@ commit "$TEST_WORK/repos/ssh-pubkeys" "remove the key"
 infra_run sync authentik && fail "sync accepted an empty key list"
 on authentik grep -q pi-ansible /etc/ssh/authorized_keys/ansible || fail "installed keys changed"
 pass "empty key list refused, keys kept"
+
+step "A stacks-only sync leaves the keys alone"
+# The key list is still empty, so a sync stops at its keys step. sync-stacks
+# has no keys step: it deploys web's new commit and keeps the installed keys.
+sed -i -E 's/start_period: [0-9]+s/start_period: 7s/' "$TEST_WORK/repos/stack-web/compose.yaml"
+commit "$TEST_WORK/repos/stack-web" "change again"
+infra_run sync-stacks authentik ||
+  fail "sync-stacks: $(result_field authentik status) in $(result_field authentik step): $(result_field authentik message)"
+on authentik grep -q 'start_period: 7s' /opt/stacks/web/compose.yaml || fail "sync-stacks did not deploy web's new commit"
+on authentik grep -q pi-ansible /etc/ssh/authorized_keys/ansible || fail "sync-stacks changed the installed keys"
+pass "sync-stacks deployed web's new commit and left the keys alone"

@@ -4,6 +4,9 @@
 # backups or reboots.
 #
 #   infra-run sync <host>
+#
+# With infra_sync_keys false (playbooks/sync-stacks.yml), the keys step is
+# skipped: only the stacks change.
 
 - name: Check the target
   hosts: localhost
@@ -24,10 +27,12 @@
         - name: "Step: keys"
           ansible.builtin.set_fact:
             infra_step: keys
+          when: infra_sync_keys | default(true)
 
         - name: Refresh the SSH keys
           ansible.builtin.include_role:
             name: users
+          when: infra_sync_keys | default(true)
 
         - name: "Step: snapshot"
           ansible.builtin.set_fact:
