@@ -8,6 +8,9 @@ vault_borg_ssh_key: replace-me
 # Zone / Zone / Read and Zone / DNS / Edit on holderhub.net.
 vault_cloudflare_dns_token: replace-me
 # nexus-pub's stacks: its README.md, "The vault", says what each is.
+# The token of the Pushover application Nexus's applications send through
+# (apprise); the user key and E2EE key are group_vars/all's.
+vault_apprise_pushover_token: replace-me
 vault_authentik_outpost_token: replace-me
 vault_bytedav_htpasswd: |
   user:$2y$05$replace-me

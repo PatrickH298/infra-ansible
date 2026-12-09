@@ -20,7 +20,6 @@
 services:
   traefik:
     networks:
-      traefik-alert: {}
       traefik-authentik: {}
       traefik-baikal: {}
       traefik-beszel: {}
@@ -42,9 +41,6 @@ services:
       traefik-vaultwarden: {}
 
 networks:
-  traefik-alert:
-    name: traefik-alert
-    internal: true
   # The authentik outpost, behind authentik@file (AUTHENTIK_OUTPOST_URL).
   traefik-authentik:
     name: traefik-authentik

@@ -1,0 +1,20 @@
+# Apprise's networks for the private stacks that send notifications: one per
+# application, shared with Apprise alone, as nexus-pub's apprise/compose.yaml
+# does for its own. Placed beside it as compose.private.yaml (infra-ansible's
+# inventory/host_vars/nexus.yml), listed after it in COMPOSE_FILE. Each
+# private stack declares its network external, by this name, and posts to
+# http://apprise:8000/notify (nexus-pub's README.md, "Notifications"). No route
+# out: a stack that needs one keeps a network of its own for it.
+#
+# Even with no private stack that sends notifications, this file must exist:
+# `networks: {}` then.
+
+services:
+  apprise:
+    networks:
+      apprise-example: {}
+
+networks:
+  apprise-example:
+    name: apprise-example
+    internal: true

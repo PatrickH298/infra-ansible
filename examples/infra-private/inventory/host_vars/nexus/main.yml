@@ -6,7 +6,9 @@ borg_repo: ssh://u123456-sub4@u123456.your-storagebox.de:23/./borg
 # stacks/, one directory each. They start after infra-ansible's stacks for
 # Nexus (Traefik and nexus-pub's). Pi fetches this repository from Forgejo
 # with the token in its ~/.git-credentials. Behind Traefik, a stack's network
-# goes in files/nexus/traefik/compose.private.yaml.
+# goes in files/nexus/traefik/compose.private.yaml; one that sends
+# notifications joins its network to Apprise, from
+# files/nexus/apprise/compose.private.yaml.
 private_stacks: []
 #  - name: example
 #    repo: https://forgejo.holderhub.net/<owner>/infra-private

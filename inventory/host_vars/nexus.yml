@@ -10,9 +10,10 @@
 #
 # Order: Traefik creates every traefik-<app> network; the authentik outpost
 # serves Traefik's authentik@file; forgejo creates forgejo-apps, which
-# renovate joins; alert creates alert-apps, which beszel and uptime-kuma
-# join. Forgejo comes early: it is what Pi pulls infra-private from, so it
-# starts soon after Traefik and stops late.
+# renovate joins; apprise creates apprise-<app>, one network for each
+# application that sends notifications (beszel, uptime-kuma, and private
+# stacks, which start after these). Forgejo comes early: it is what Pi pulls
+# infra-private from, so it starts soon after Traefik and stops late.
 stacks:
   - name: traefik
     repo: https://github.com/PatrickH298/traefik-internal
@@ -87,16 +88,26 @@ stacks:
       - name: nvmepool/encrypted-parent/docker-volumes/forgejo
         dirs: [data]
 
-  - name: alert
+  # The applications' notifications, to Pushover, end-to-end encrypted
+  # (nexus-pub's README.md, "Notifications"). It stores nothing.
+  - name: apprise
     repo: *nexus_pub
     ref: main
-    path: alert
-    datasets:
-      - name: nvmepool/encrypted-parent/docker-volumes/alert
-        dirs:
-          - path: data
-            owner: "5945"
-            group: "5945"
+    path: apprise
+    env: |
+      COMPOSE_FILE=compose.yaml:compose.private.yaml
+    files:
+      # Its networks to the private stacks that send notifications.
+      - path: compose.private.yaml
+        private_src: files/nexus/apprise/compose.private.yaml
+    secrets:
+      # Read by Compose, as root. A Pushover application of Nexus's own; the
+      # user key and the E2EE key are Pi's. Without key=, Apprise would send
+      # plain text.
+      - path: /srv/secrets/apprise.env
+        mode: "0600"
+        content: |
+          APPRISE_STATELESS_URLS=pover://{{ vault_pushover_user }}@{{ vault_apprise_pushover_token }}?key={{ vault_pushover_e2ee_key }}
 
   - name: vaultwarden
     repo: *nexus_pub

@@ -225,6 +225,11 @@ with Pushover's scheme (gzip, AES-256-CBC, HMAC-SHA256, base64) and sends
 end of the run and at the start of the next one. This covers the time when
 Panda's DNS is down.
 
+Nexus's applications send their own notifications to the same devices,
+through nexus-pub's apprise stack: end-to-end encrypted with the same key, but
+from a Pushover application of their own (`vault_apprise_pushover_token`).
+Apprise does not queue them.
+
 healthchecks.io catches what cannot report itself:
 - every host pings its own check every 5 minutes (roles/heartbeat; set the
   check to a 5-minute period and 10 minutes' grace);
