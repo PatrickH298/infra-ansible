@@ -209,13 +209,19 @@ When something fails:
   host. A Pushover says which step failed. The hosts that depend on it are
   skipped (Bytebandit after Authentik, Nexus and Pi after Panda); the others
   carry on.
+- **A host Pi loses** (unreachable) skips that: Ansible runs no rescue for a
+  host it cannot reach. Ansible first tries a failed or stalled connection
+  twice more (`retries` in `ansible.cfg`). If the host is still lost, infra-run
+  waits a minute and runs `stacks-up` on it, which starts what is deployed
+  and leaves running stacks alone. The Pushover says whether that worked; the
+  host still counts as failed, so the hosts that depend on it are skipped.
 
 ## Notifications and logs
 
 Pushover, end-to-end encrypted, carries only what needs you to act, and only
 from the daily run:
 - a host failed a step or its health check (and which hosts were skipped);
-- a host was unreachable;
+- a host was unreachable, and whether its stacks were started again;
 - a Borg backup failed;
 - a host needs a reboot that Ansible will not do (Nexus, Pi).
 

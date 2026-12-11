@@ -72,6 +72,10 @@ RUNS_KEPT = 60
 # ansible-playbook exit codes.
 RC_UNREACHABLE = 4
 
+# How long the daily run waits before it starts again the stacks of a host it
+# lost (recover_stacks), so that a short outage can pass first.
+RECOVER_WAIT = int(os.environ.get("INFRA_RECOVER_WAIT", "60"))
+
 UNDER_SYSTEMD = "INVOCATION_ID" in os.environ
 
 
@@ -355,10 +359,10 @@ def new_run_dir(kind):
     return path
 
 
-def run_host(name, host, run_dir, extra=()):
+def run_host(name, host, run_dir, extra=(), result_file=None):
     """Runs one playbook against one host; returns its result."""
     started = time.monotonic()
-    result_file = run_dir / f"{host}.json"
+    result_file = result_file or run_dir / f"{host}.json"
     rc = playbook(name, extra, target=host, result_file=result_file)
     try:
         result = json.loads(result_file.read_text(encoding="utf-8"))
@@ -378,6 +382,24 @@ def run_host(name, host, run_dir, extra=()):
     result_file.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     log("host", playbook=name, host=host, status=result["status"], step=result.get("step", ""), seconds=result["seconds"])
     return result
+
+
+def recover_stacks(host, run_dir):
+    """Starts the stacks of a host the daily run lost, as they were.
+
+    Ansible runs neither a block's rescue nor its always for a host it can no
+    longer reach, so daily.yml cannot start the stacks again itself: a host
+    lost after the stop would keep its stacks stopped. stacks-up starts what
+    is deployed (new versions are only promoted by the daily run's start) and
+    leaves stacks that already run as they are. Returns its result.
+    """
+    log("recover", host=host, message=f"{host} was lost during the daily run: starting its stacks again in {RECOVER_WAIT} s")
+    time.sleep(RECOVER_WAIT)
+    # Not a .json file: infra-run status lists those, one per host.
+    result_file = run_dir / f"{host}.stacks-up"
+    result = run_host("stacks-up", host, run_dir, result_file=result_file)
+    result_file.unlink(missing_ok=True)
+    return {key: result.get(key, "") for key in ("status", "step", "task", "message")}
 
 
 # --- commands ------------------------------------------------------------------
@@ -415,6 +437,9 @@ def cmd_daily(args, argv):
             log("host", playbook="daily", host=host, status="skipped", because=",".join(broken))
             continue
         result = results[host] = run_host("daily", host, run_dir, check)
+        if result["status"] == "unreachable" and not args.check:
+            result["recovery"] = recover_stacks(host, run_dir)
+            (run_dir / f"{host}.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         if notify:
             daily_notifications(order, result)
 
@@ -436,7 +461,17 @@ def daily_notifications(order, result):
     skipped_text = f" Skipped: {', '.join(skipped)}." if skipped else ""
     status = result["status"]
     if status == "unreachable":
-        pushover(f"{host} unreachable", f"Pi could not reach {host} ({host_address(host)}) for the daily run.{skipped_text}", priority=1)
+        text = f"Pi could not reach {host} ({host_address(host)}) during the daily run."
+        recovery = result.get("recovery")
+        if recovery and recovery["status"] == "ok":
+            text += " Its stacks were started again, as they were, and are healthy."
+        elif recovery:
+            detail = ": ".join(p for p in (recovery.get("task"), recovery.get("message")) if p)
+            text += (
+                f" Starting its stacks again failed too ({recovery['status']}{': ' + detail if detail else ''}):"
+                f" its stacks may be stopped. Once it answers: infra-run stacks-up {host}."
+            )
+        pushover(f"{host} unreachable", f"{text}{skipped_text}", priority=1)
         return
     if status != "ok":
         detail = ": ".join(p for p in (result.get("task"), result.get("message")) if p)
@@ -506,7 +541,10 @@ def cmd_status(args, argv):
             if result_file.name == "summary.json":
                 continue
             result = json.loads(result_file.read_text(encoding="utf-8"))
-            statuses.append(f"{result['host']}={result['status']}")
+            status = f"{result['host']}={result['status']}"
+            if result.get("recovery"):
+                status += f"(stacks-up {result['recovery']['status']})"
+            statuses.append(status)
         print(f"{path.name:40} {' '.join(statuses) or '(nothing ran)'}")
     if QUEUE.exists():
         print(f"\nPushover notifications waiting to be sent: {len(QUEUE.read_text().splitlines())}")

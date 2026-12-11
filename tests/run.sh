@@ -560,6 +560,23 @@ on panda mv /root/etc-borg /etc/borg
 [[ $(running panda web) -ge 1 ]] || fail "panda's stack not running"
 pass "no Borg client, no backup; the rest of the daily run as usual"
 
+step "A host lost after its stacks stop gets them started again"
+# Ansible runs neither rescue nor always for a host it can no longer reach, so
+# daily.yml cannot start the stacks again: infra-run does, with stacks-up.
+# TEST_PANDA_DROP=1 makes panda unreachable from its backup step on, once its
+# stack is stopped; ansible.cfg's retries try it twice more first.
+TEST_PANDA_DROP=1 INFRA_RECOVER_WAIT=1 infra_run daily panda >"$TEST_WORK/drop.log" 2>&1 \
+  && fail "the daily run passed with panda lost"
+grep -A2 'Stop each stack' "$TEST_WORK/drop.log" | grep -q 'changed: \[panda\] => (item=web)' \
+  || fail "panda's stack was not stopped before panda was lost"
+[[ $(result_field panda status) == unreachable ]] || fail "lost panda: $(result_field panda status)"
+grep -q 'event=recover host=panda' "$TEST_WORK/drop.log" || fail "the run did not say it starts panda's stacks again"
+python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["recovery"]; assert r["status"]=="ok", r' "$(last_result panda)" \
+  || fail "stacks-up did not start panda's stacks again"
+[[ $(running panda web) -ge 1 ]] || fail "panda's stack not running after it was lost"
+infra_run status | grep -q 'panda=unreachable(stacks-up ok)' || fail "infra-run status does not show the recovery"
+pass "panda lost after the stop: its stack started again by stacks-up, and recorded"
+
 step "A host whose daily Borg backup is off"
 # borg_daily: false, as on Nexus while its first backup runs by hand: the
 # client is still set up (/etc/borg is moved away, so that it shows), but the
