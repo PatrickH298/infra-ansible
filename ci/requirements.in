@@ -1,7 +1,7 @@
 # Lint tools for CI. Edit this file, then regenerate requirements.txt:
 #   pip-compile --generate-hashes --strip-extras ci/requirements.in
 # Renovate updates both. ansible-core matches requirements.in.
-ansible-core==2.21.6
+ansible-core==2.22.1
 ansible-lint==26.11.1
 actionlint-py==1.7.12.25
 shellcheck-py==0.11.0.1
