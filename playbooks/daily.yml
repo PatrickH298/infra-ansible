@@ -17,7 +17,9 @@
 # sends a Pushover; the host still counts as healthy. With borg_daily false
 # (roles/borg/defaults/main.yml) there is no Borg backup, and the run says so. Any other failure after
 # the stop starts the stacks again, then fails the host: infra-run sends a
-# Pushover and skips the hosts that depend on it.
+# Pushover and skips the hosts that depend on it. A host that becomes
+# unreachable skips the rescue (Ansible runs none for it), so infra-run starts
+# its stacks again with stacks-up (recover_stacks in bin/infra-run).
 #
 #   infra-run daily                 every host, in order (what the timer runs)
 #   ansible-playbook playbooks/daily.yml -e target=<host>   one host, by hand

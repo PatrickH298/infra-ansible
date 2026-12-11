@@ -135,6 +135,35 @@ class InfraRunOrder(unittest.TestCase):
         self.assertIn("unlock over SSH", sent[0][1])
         self.assertNotIn("unlock", sent[1][1])
 
+    def test_unreachable_notice_says_whether_the_stacks_run(self):
+        # A host lost during the daily run may have its stacks stopped:
+        # infra-run starts them again (recover_stacks), and the Pushover says
+        # how that went.
+        sent = []
+        self.infra_run.pushover = lambda title, text, **kw: sent.append((title, text))
+        order = self.infra_run.maintenance_order()
+        base = {"host": "panda", "status": "unreachable"}
+        failed = {"status": "unreachable", "step": "connect", "task": "", "message": "no answer"}
+        self.infra_run.daily_notifications(order, dict(base, recovery={"status": "ok"}))
+        self.infra_run.daily_notifications(order, dict(base, recovery=failed))
+        self.infra_run.daily_notifications(order, base)
+        self.assertEqual({t for t, _ in sent}, {"panda unreachable"})
+        self.assertIn("started again, as they were, and are healthy", sent[0][1])
+        self.assertIn("failed too (unreachable: no answer)", sent[1][1])
+        self.assertIn("infra-run stacks-up panda", sent[1][1])
+        self.assertNotIn("stacks", sent[2][1])
+        for _, text in sent:
+            self.assertIn("Skipped: nexus, pi.", text)
+
+    def test_ssh_connections_are_retried(self):
+        # A stalled connection or sudo makes Ansible give up on the host,
+        # which skips daily.yml's rescue: retry first (ansible.cfg).
+        import configparser
+
+        config = configparser.ConfigParser()
+        config.read(REPO / "ansible.cfg")
+        self.assertGreaterEqual(config.getint("ssh_connection", "retries"), 1)
+
 
 class StackList(unittest.TestCase):
     def good(self, **extra):

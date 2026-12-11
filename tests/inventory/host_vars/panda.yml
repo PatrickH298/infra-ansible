@@ -1,4 +1,7 @@
 # TEST_PANDA_FAIL=1 makes the web stack unhealthy, to test a failed host.
+# TEST_PANDA_DROP=1 makes panda unreachable from the daily run's backup step
+# on (a port nothing listens on), to test a host lost after its stacks stop.
+ansible_port: "{{ 1 if lookup('ansible.builtin.env', 'TEST_PANDA_DROP') == '1' and infra_step | default('') == 'backup' else 22 }}"
 stacks:
   - name: web
     repo: "file://{{ lookup('ansible.builtin.env', 'TEST_WORK') }}/repos/stack-web"

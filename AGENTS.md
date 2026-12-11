@@ -58,7 +58,9 @@ Related repositories:
 - **No downtime before it is needed.** In the daily run, everything that can
   fail without stopping a stack (configure, stage, pull) comes before the
   stop. After the stop, a failure starts the stacks again (`daily.yml`'s
-  rescue). A failed Borg backup skips the upgrade but is not a host failure.
+  rescue). A host that becomes unreachable skips the rescue (Ansible runs
+  none for it): infra-run runs `stacks-up` on it instead (`recover_stacks`).
+  A failed Borg backup skips the upgrade but is not a host failure.
 - **Reboots.** Nexus and Pi are never rebooted by Ansible: each needs its
   unlock passphrase, over SSH (`maintenance_unlock_over_ssh`). A control node
   without one may reboot itself, only at the end of the daily run
