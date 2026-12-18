@@ -122,13 +122,17 @@ stacks:
     # A new version's first start migrates the database.
     wait_timeout: 900
     datasets:
-      # cache: machine learning's models; server-cache: the server's own
-      # cache from Immich v4 (reverse geocoding data), which it downloads
-      # again if lost.
       - name: nvmepool/encrypted-parent/docker-volumes/immich
-        dirs: [postgress, cache, server-cache]
+        dirs: [postgress, cache]
       # The library, with an off-site copy.
       - name: hddpool/encrypted-parent/group-replicated/immich
+    # The server's cache (Immich v4: reverse geocoding data), which Immich
+    # downloads again if lost: on the scratch disk, with no snapshot or backup.
+    mounts: [/mnt/scratch]
+    host_dirs:
+      - path: /mnt/scratch/immich
+        mode: "0755"
+      - path: /mnt/scratch/immich/cache
     secrets:
       # Must keep matching the database.
       - path: /srv/secrets/immich.env
