@@ -112,8 +112,9 @@ class InfraRunOrder(unittest.TestCase):
         self.assertIsNone(self.infra_run.host_vars_in_hosts_file("nexus").get("ansible_connection"))
 
     def test_encrypted_roots_are_never_rebooted(self):
-        # Nexus and Pi wait for their unlock passphrase at boot: a reboot by
-        # Ansible, even Pi's own at the end of the run, would leave them down.
+        # Nexus's data and Pi wait for their unlock passphrase at boot: a
+        # reboot by Ansible, even Pi's own at the end of the run, would leave
+        # them down.
         import yaml
 
         for host in ("nexus", "pi"):
@@ -289,7 +290,7 @@ class ServiceUids(unittest.TestCase):
     def nexus_stacks(self):
         import yaml
 
-        return yaml.safe_load((REPO / "inventory/host_vars/nexus.yml").read_text())["stacks"]
+        return yaml.safe_load((REPO / "inventory/host_vars/docker-gpu.yml").read_text())["stacks"]
 
     def test_own_uids_own_their_dirs_and_secrets(self):
         stacks = {s["name"]: s for s in self.nexus_stacks()}
@@ -470,6 +471,84 @@ class CollectKeys(unittest.TestCase):
         bad = self.run_on({"a.pub": key, "b.pub": "ssh-ed25519 not-a-key\n"})
         self.assertNotEqual(bad.returncode, 0)
         self.assertEqual(bad.stdout, "")
+
+
+class NexusUnlock(unittest.TestCase):
+    """roles/pve's nexus-unlock, with zfs, clevis and pvesh faked."""
+
+    FAKE_ZFS = r"""#!/bin/bash
+state=$FAKE_STATE
+case $1 in
+get)
+  if grep -qxF -- "${!#}" "$state/loaded" 2>/dev/null; then echo available; else echo unavailable; fi ;;
+load-key)
+  root=${!#}; pass=$(cat); echo "load-key $root $2" >>"$state/calls"
+  [ "$pass" = "$FAKE_PASS" ] || { echo "Incorrect key provided" >&2; exit 255; }
+  [ "$2" = -n ] || echo "$root" >>"$state/loaded" ;;
+*) echo "zfs $*" >>"$state/calls" ;;
+esac
+"""
+
+    def run_unlock(self, *args, tang=None, jwe=True, loaded=()):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        bin_dir, etc, state = d / "bin", d / "etc", d / "state"
+        for p in (bin_dir, etc, state):
+            p.mkdir()
+        fakes = {
+            "zfs": self.FAKE_ZFS,
+            "clevis": "#!/bin/bash\ncat >/dev/null\n[ -n \"${FAKE_TANG:-}\" ] || exit 1\nprintf %s \"$FAKE_TANG\"\n",
+            "pvesh": "#!/bin/bash\necho \"pvesh $*\" >>\"$FAKE_STATE/calls\"\n",
+            "id": "#!/bin/bash\necho 0\n",
+        }
+        for name, text in fakes.items():
+            (bin_dir / name).write_text(text)
+            (bin_dir / name).chmod(0o755)
+        (etc / "roots").write_text("# comment\nnvmepool\n\nhddpool/encrypted-parent\n")
+        if jwe:
+            (etc / "passphrase.jwe").write_text("jwe")
+        (state / "loaded").write_text("".join(f"{r}\n" for r in loaded))
+        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", FAKE_STATE=str(state),
+                   FAKE_PASS="right", FAKE_TANG=tang or "", NEXUS_UNLOCK_ETC=str(etc),
+                   NEXUS_UNLOCK_LOCK=str(d / "lock"))
+        # A session of its own: no terminal to ask on.
+        result = subprocess.run(["bash", str(REPO / "roles/pve/files/nexus-unlock"), *args], env=env,
+                                capture_output=True, text=True, start_new_session=True, timeout=60)
+        calls = (state / "calls").read_text().splitlines() if (state / "calls").exists() else []
+        return result, calls
+
+    def test_tang_unlocks_every_root_in_order_and_starts_the_vms(self):
+        result, calls = self.run_unlock(tang="right")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        node = os.uname().nodename.split(".")[0]
+        self.assertEqual(calls, ["load-key nvmepool -L", "load-key hddpool/encrypted-parent -L",
+                                 "zfs mount -a", f"pvesh create /nodes/{node}/startall"])
+
+    def test_a_loaded_root_is_left_alone(self):
+        result, calls = self.run_unlock("--tang", tang="right", loaded=["nvmepool"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls[0], "load-key hddpool/encrypted-parent -L")
+
+    def test_wrong_passphrase_from_tang_asks_and_never_starts_the_vms(self):
+        result, calls = self.run_unlock(tang="wrong")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no terminal", result.stderr)
+        self.assertFalse([c for c in calls if c.startswith("pvesh")])
+
+    def test_the_service_waits_quietly_without_a_clevis_file(self):
+        result, calls = self.run_unlock("--tang", jwe=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("unlock by hand", result.stderr)
+        self.assertEqual(calls, [])
+
+    def test_check_loads_nothing(self):
+        result, calls = self.run_unlock("--check")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no terminal", result.stderr)
+        self.assertEqual(calls, [])
+
+    def test_unknown_option(self):
+        result, _ = self.run_unlock("--now")
+        self.assertEqual(result.returncode, 2)
 
 
 class CiChanges(unittest.TestCase):

@@ -48,8 +48,8 @@ The ACME volume is the named volume `traefik_acme`, under
 ## Nexus
 
 Nexus's private stacks are in infra-private, but this one is public, so its
-entry goes in infra-ansible, `inventory/host_vars/nexus.yml`, first under
-`stacks`. `stacks` run before `private_stacks`, so Traefik creates the
+entry goes in infra-ansible, `inventory/host_vars/docker-gpu.yml` (Nexus's
+Docker VM), first under `stacks`. `stacks` run before `private_stacks`, so Traefik creates the
 networks before any application needs them. Its networks come from two files:
 Nexus's public applications' (nexus-pub) in infra-ansible, and its private
 applications' in infra-private, so no public repository names a private one.
@@ -122,7 +122,7 @@ one on this address space*. Compose creates a stack's networks in no fixed
 order, and every daily run removes and recreates them: tested with Docker's
 defaults, Nexus's configuration failed this way on every attempt, and with
 the setting below it came up every time. Keep automatic networks out of
-those ranges in infra-ansible's `inventory/host_vars/nexus.yml`:
+those ranges in infra-ansible's `inventory/host_vars/docker-gpu.yml`:
 
 ```yaml
 # Automatic Docker networks from 172.20.0.0/14 only, in /24s: the fixed

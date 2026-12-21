@@ -1,4 +1,4 @@
-# Nexus's ZFS snapshots (inventory/host_vars/nexus.yml sets the lists).
+# Nexus's ZFS snapshots (inventory/host_vars/docker-gpu.yml sets the lists).
 #
 # The maintenance set, maint-YYYY-MM-DD: Ansible, daily window, apps stopped.
 # Recursive, one zfs snapshot -r per pool: each pool's datasets are taken at

@@ -1,8 +1,8 @@
 # nexus
 
 Nexus's public compose stacks, one directory each. infra-ansible deploys them
-on Nexus from its inventory (`inventory/host_vars/nexus.yml` in
-[the repository root](../..)),
+in docker-gpu, Nexus's Docker VM, from its inventory
+(`inventory/host_vars/docker-gpu.yml` in [the repository root](../..)),
 after the internal Traefik from
 [stacks/traefik-internal](../traefik-internal).
 Nexus's private stacks are in infra-private.

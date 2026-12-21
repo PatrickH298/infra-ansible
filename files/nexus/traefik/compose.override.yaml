@@ -1,7 +1,7 @@
 # Nexus's networks for its internal Traefik (stacks/traefik-internal), for
 # stacks/nexus's applications: one per application, shared by Traefik and that
 # application alone. Placed beside stacks/traefik-internal's compose.yaml as
-# compose.override.yaml (inventory/host_vars/nexus.yml); the private stacks'
+# compose.override.yaml (inventory/host_vars/docker-gpu.yml); the private stacks'
 # networks are compose.private.yaml, from infra-private, listed after it in
 # COMPOSE_FILE. stacks/traefik-internal's compose.override.example.yaml explains each
 # setting.

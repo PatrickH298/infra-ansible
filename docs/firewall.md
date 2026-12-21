@@ -14,7 +14,8 @@ addresses are not static and are not used between them.
 | --- | --- | --- |
 | Pi | 10.10.40.45 | Runs Ansible; nothing connects to it but people |
 | Panda | 10.10.10.2 | Technitium DNS for Nexus and Pi; on several VLANs, this is the address Ansible and DNS use |
-| Nexus | 10.10.10.10 | the stacks in stacks/nexus; `nexus.holderhub.net` is the home connection's public address (cloudflareddns) |
+| Nexus | 10.10.40.10 | Proxmox VE, on the management network (10.10.40.0/24); its VMs are on their own VLANs |
+| docker-gpu | 10.10.10.10 | Nexus's Docker VM: the stacks in stacks/nexus; `nexus.holderhub.net` is the home connection's public address (cloudflareddns). Not in the inventory until it exists |
 | Authentik | 18.217.128.50 | Lightsail VM; its firewall is Terraform in cloud-infra |
 | Bytebandit | 3.150.102.119 | Lightsail VM; same |
 
@@ -22,17 +23,17 @@ addresses are not static and are not used between them.
 
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
-| Pi | Panda, Nexus | TCP 22 | Ansible over SSH, every run |
+| Pi | Panda, Nexus, docker-gpu | TCP 22 | Ansible over SSH, every run |
 | Pi | Authentik, Bytebandit | TCP 22 | Ansible over SSH, every run |
 | Pi | Panda | UDP and TCP 53 | Pi's DNS, and Panda's health check |
-| Nexus | Panda | UDP and TCP 53 | Nexus's DNS. Same subnet (10.10.10.0/24): only if the firewall filters inside it |
+| Nexus, docker-gpu | Panda | UDP and TCP 53 | Their DNS. docker-gpu shares Panda's subnet (10.10.10.0/24): only if the firewall filters inside it |
 | Pi | Internet | TCP 443 | GitHub (this repository, ssh-pubkeys, any stack repository), PyPI and Ansible Galaxy (Ansible itself), Pushover, healthchecks.io |
 | Pi | GitHub (github.com) | TCP 22 | infra-private, over SSH with its deploy key: pulls, and pushes vault edits |
 | Pi, Panda, Nexus | Internet | TCP 23 | Borg, to each host's Storage Box sub-account |
-| Pi, Panda, Nexus | Internet | TCP 80 and 443 | Package updates (Debian, Docker, Raspberry Pi OS), container images, the healthchecks.io heartbeat; on Panda and Nexus, also Traefik's certificate (Let's Encrypt, and Cloudflare's API for DNS-01); on Nexus, the services its stacks use (below) |
+| Pi, Panda, Nexus, docker-gpu | Internet | TCP 80 and 443 | Package updates (Debian, Docker, Raspberry Pi OS, Proxmox VE's `download.proxmox.com`), container images, the healthchecks.io heartbeat; on Panda and docker-gpu, also Traefik's certificate (Let's Encrypt, and Cloudflare's API for DNS-01); on docker-gpu, the services its stacks use (below) |
 | Panda | Its usual resolver | UDP and TCP 53 | Panda resolves through the router, not itself |
 | Panda | Internet, any address | UDP and TCP 53 | Technitium resolves recursively: it asks the root and authoritative servers itself. Traefik also checks its DNS-01 records at 1.1.1.1 and 1.0.0.1 |
-| Nexus | 1.1.1.1, 1.0.0.1 | UDP and TCP 53 | Traefik checks its DNS-01 records at Cloudflare's resolvers, not through Panda |
+| docker-gpu | 1.1.1.1, 1.0.0.1 | UDP and TCP 53 | Traefik checks its DNS-01 records at Cloudflare's resolvers, not through Panda |
 
 ## Panda's services
 
@@ -41,34 +42,36 @@ inventory).
 
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
-| Every device that uses Technitium | Panda | UDP and TCP 53 | DNS. Nexus and Pi are above; this is any other device or VLAN pointed at Technitium. Docker publishes the port on every address Panda has |
+| Every device that uses Technitium | Panda | UDP and TCP 53 | DNS. Nexus, docker-gpu and Pi are above; this is any other device or VLAN pointed at Technitium. Docker publishes the port on every address Panda has |
 | Your workstations | Panda | TCP 443, and 80 (redirected to 443) | Technitium's console, `technitium.holderhub.net`, through Traefik |
 | wol-relay's requesters | Panda | TCP 8098 | Wake-on-LAN requests. Only the requesters in its config: the relay listens on every address Panda has |
 | Panda | Each target's VLAN, its broadcast address | UDP 9 (or the target's `port`) | The magic packet, from Panda's own address on that VLAN. Inside one VLAN: only if the firewall filters inside it |
 
-## Nexus's services
+## docker-gpu's services
 
-What Nexus's public stacks serve and use (stacks/traefik-internal and stacks/nexus, in
-Nexus's inventory). The private stacks' connections are in infra-private.
+What Nexus's public stacks serve and use, from its Docker VM docker-gpu
+(stacks/traefik-internal and stacks/nexus, in docker-gpu's inventory). The
+private stacks' connections are in infra-private.
 
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
-| Internet, only the addresses in the router's `ipvalet-ipv4` and `ipvalet-ipv6` lists | Nexus | TCP 443, and 80 (redirected to 443) | Traefik, forwarded by the router. ip-valet's UniFi worker keeps the lists: the addresses authentik's users sign in from. Each application also has its own allowlist |
-| Internet | Nexus | TCP 48000 | Traefik's mtls entry point, forwarded by the router: it accepts only clients with a holderhub certificate, refused in the TLS handshake |
-| Internet | Nexus | TCP 25565 | Minecraft, forwarded by the router |
-| Internet, and your devices on the LAN | Nexus | TCP 22000 | Syncthing, your devices' folders; forwarded by the router. Syncthing accepts only the devices it knows, by their certificates |
-| Your devices on the LAN | Nexus | TCP 443, 80 (redirected) and 48000 | The applications, through Traefik |
-| Your devices on the LAN | Nexus | TCP 9000 | step-ca, the holderhub certificate authority: LAN only, never forwarded |
-| Nexus | Authentik (`auth.holderhub.net`) | TCP 443 | The authentik outpost behind Traefik's forward auth, and the sign-in of Paperless and ip-valet's dashboard |
-| Nexus | Bytebandit (`ipvalet-api.holderhub.net`) | TCP 443 | ip-valet's dashboard and UniFi worker, with client certificates |
-| Nexus | The router, 10.10.10.1 | TCP 443 | ip-valet's UniFi worker: the UniFi Network API, which keeps the allow lists |
-| Nexus | Internet | TCP 443 | Cloudflare's API and an address lookup (cloudflareddns), CurseForge (Minecraft's modpack), and the applications' own services (Home Assistant's integrations, Vaultwarden's icons and push, Syncthing's global discovery and relay list, Suwayomi's extensions and the sites they read) |
-| Nexus | Your devices, and the internet | TCP and UDP 22000 to your devices; TCP to the relays (most on 22067); UDP to STUN servers (most on 3478) | Syncthing: connections to your devices (TCP, or QUIC over UDP), a relay when no direct connection works, and STUN to find its public address |
-| Nexus | The devices Home Assistant controls, and what Uptime Kuma monitors | Their ports | Each integration or monitor, as configured in the application |
+| Internet, only the addresses in the router's `ipvalet-ipv4` and `ipvalet-ipv6` lists | docker-gpu | TCP 443, and 80 (redirected to 443) | Traefik, forwarded by the router. ip-valet's UniFi worker keeps the lists: the addresses authentik's users sign in from. Each application also has its own allowlist |
+| Internet | docker-gpu | TCP 48000 | Traefik's mtls entry point, forwarded by the router: it accepts only clients with a holderhub certificate, refused in the TLS handshake |
+| Internet | docker-gpu | TCP 25565 | Minecraft, forwarded by the router |
+| Internet, and your devices on the LAN | docker-gpu | TCP 22000 | Syncthing, your devices' folders; forwarded by the router. Syncthing accepts only the devices it knows, by their certificates |
+| Your devices on the LAN | docker-gpu | TCP 443, 80 (redirected) and 48000 | The applications, through Traefik |
+| Your devices on the LAN | docker-gpu | TCP 9000 | step-ca, the holderhub certificate authority: LAN only, never forwarded |
+| docker-gpu | Authentik (`auth.holderhub.net`) | TCP 443 | The authentik outpost behind Traefik's forward auth, and the sign-in of Paperless and ip-valet's dashboard |
+| docker-gpu | Bytebandit (`ipvalet-api.holderhub.net`) | TCP 443 | ip-valet's dashboard and UniFi worker, with client certificates |
+| docker-gpu | The router, 10.10.10.1 | TCP 443 | ip-valet's UniFi worker: the UniFi Network API, which keeps the allow lists |
+| docker-gpu | Internet | TCP 443 | Cloudflare's API and an address lookup (cloudflareddns), CurseForge (Minecraft's modpack), and the applications' own services (Home Assistant's integrations, Vaultwarden's icons and push, Syncthing's global discovery and relay list, Suwayomi's extensions and the sites they read) |
+| docker-gpu | Your devices, and the internet | TCP and UDP 22000 to your devices; TCP to the relays (most on 22067); UDP to STUN servers (most on 3478) | Syncthing: connections to your devices (TCP, or QUIC over UDP), a relay when no direct connection works, and STUN to find its public address |
+| docker-gpu | The devices Home Assistant controls, and what Uptime Kuma monitors | Their ports | Each integration or monitor, as configured in the application |
 
 ## People
 
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
-| Your workstations | Pi, Panda, Nexus | TCP 22 | `admin`, break-glass maintenance |
-| Your workstations | Nexus, Pi | Dropbear's port in the initramfs | Unlocking Nexus or Pi after a reboot |
+| Your workstations | Pi, Panda, Nexus | TCP 22 | `admin`, break-glass maintenance; on Nexus, also `nexus-unlock` after a reboot |
+| Your workstations | Nexus | TCP 8006 | Proxmox VE's web UI |
+| Your workstations | Pi | Dropbear's port in the initramfs | Unlocking Pi after a reboot |
