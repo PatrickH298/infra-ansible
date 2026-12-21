@@ -1,5 +1,5 @@
 """Unit tests for bin/: Pushover's encryption, infra-run's ordering, the
-stack-list check; and the runner's registration as its inventory writes it.
+stack-list check.
 Run with: python3 -m unittest discover -s tests -p 'test_*.py'
 """
 
@@ -102,12 +102,10 @@ class InfraRunOrder(unittest.TestCase):
     def test_real_inventory_order(self):
         order = self.infra_run.maintenance_order()
         names = [h for h, _ in order]
-        self.assertEqual(names, ["authentik", "bytebandit", "panda", "nexus", "runner", "pi"])
+        self.assertEqual(names, ["authentik", "bytebandit", "panda", "nexus", "pi"])
         self.assertEqual(self.infra_run.dependents(order, "panda"), ["nexus", "pi"])
         self.assertEqual(self.infra_run.dependents(order, "authentik"), ["bytebandit"])
-        # The runner's run needs no other host, so a failure there skips none.
         self.assertEqual(self.infra_run.dependents(order, "nexus"), [])
-        self.assertEqual(self.infra_run.dependents(order, "runner"), [])
 
     def test_only_pi_reboots_itself(self):
         self.assertEqual(self.infra_run.host_vars_in_hosts_file("pi").get("ansible_connection"), "local")
@@ -446,34 +444,6 @@ class CollectKeys(unittest.TestCase):
         bad = self.run_on({"a.pub": key, "b.pub": "ssh-ed25519 not-a-key\n"})
         self.assertNotEqual(bad.returncode, 0)
         self.assertEqual(bad.stdout, "")
-
-
-class RunnerRegistration(unittest.TestCase):
-    """The runner's registration, as its inventory entry writes it, is the
-    file Forgejo's runner reads: runner-pub's forgejo-runner/secrets/README.md,
-    whose smoke test runs the runner on a file of this shape."""
-
-    def test_entry_writes_the_registration_the_runner_reads(self):
-        import jinja2
-        import yaml
-
-        inventory = yaml.safe_load((REPO / "inventory/host_vars/runner.yml").read_text())
-        entry = next(s for s in inventory["stacks"] if s["name"] == "forgejo-runner")
-        path = "/srv/secrets/forgejo-runner/runner.json"
-        secret = next(s for s in entry["secrets"] if s["path"] == path)
-
-        env = jinja2.Environment(undefined=jinja2.StrictUndefined)
-        env.filters["to_json"] = json.dumps
-        rendered = env.from_string(secret["content"]).render(
-            vault_forgejo_runner_uuid="the-uuid", vault_forgejo_runner_token="the-token")
-        self.assertEqual(json.loads(rendered), {
-            "name": "runner", "address": "https://forgejo.holderhub.net",
-            "uuid": "the-uuid", "token": "the-token"})
-
-        # Readable by the runner's uid alone, and linked where the stack
-        # mounts it from.
-        self.assertEqual((secret["owner"], secret["group"], secret.get("mode", "0400")), (24182, 24182, "0400"))
-        self.assertIn({"path": "secrets/runner.json", "link": path}, entry["files"])
 
 
 if __name__ == "__main__":

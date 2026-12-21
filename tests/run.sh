@@ -544,7 +544,7 @@ on panda docker start web-web-1 >/dev/null
 pass "check mode before the takeover: passes with a stack stopped, creates and starts nothing"
 
 step "A host with no backup"
-# backup_method: none, as on the runner: the daily run as usual, but no Borg
+# backup_method: none, for a host with nothing worth keeping: the daily run as usual, but no Borg
 # client set up and no backup made. /etc/borg is moved away, so that a Borg
 # client set up again shows.
 mkdir -p "$TEST_WORK/inventory-nobackup"
