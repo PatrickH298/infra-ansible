@@ -1,0 +1,13 @@
+# Reads container logs through the Docker API (via socket-proxy-crowdsec),
+# so Traefik's access log never has to be a file on disk.
+#
+# Opt-in by label: a container is read only if it carries
+#   crowdsec.enable=true
+#   crowdsec.labels.type=<parser type>
+# Traefik carries type traefik (compose.yaml). Another service on the host can
+# opt in the same way, with its parser loaded on that host: through an
+# overlay (authentik: overlays/crowdsec-authentik.yaml) or its collection in
+# CROWDSEC_EXTRA_COLLECTIONS (docs/adding-a-service.md).
+source: docker
+docker_host: tcp://socket-proxy-crowdsec:2375
+use_container_labels: true

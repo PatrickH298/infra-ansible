@@ -1,0 +1,62 @@
+# baikal: Baïkal, the CalDAV and CardDAV server at baikal.holderhub.net.
+#
+# Pinned to the digest Nexus ran when infra-ansible took over: no version tag
+# points at it any more, so the tag is latest and Renovate proposes each new
+# digest for review.
+
+services:
+  baikal:
+    image: ghcr.io/aalmenar/baikal:latest@sha256:0e9b135648917667a7869abb51a30726c59645e1620a7ea4353534de7c94e58a
+    restart: unless-stopped
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.baikal.loadbalancer.server.port=80
+      - traefik.docker.network=traefik-baikal
+
+      - traefik.http.routers.baikal.rule=Host(`baikal.holderhub.net`)
+      - traefik.http.routers.baikal.service=baikal
+      - traefik.http.routers.baikal.middlewares=personalallowlist@file
+      - traefik.http.routers.baikal.entrypoints=websecure
+
+      - traefik.http.routers.baikal-mtls.rule=Host(`baikal.holderhub.net`)
+      - traefik.http.routers.baikal-mtls.entrypoints=mtls
+      - traefik.http.routers.baikal-mtls.service=baikal
+    healthcheck:
+      # nginx and PHP answer: the start page redirects (302) to the admin UI.
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # The image re-owns its files at each start, before nginx answers:
+      # 3 min on Nexus during the daily run. With the 3 failed checks after
+      # it, under infra-ansible's 600 s wait.
+      start_period: 450s
+      start_interval: 2s
+    networks:
+      # Its way out, as before the move.
+      default: {}
+      traefik-baikal: {}
+    volumes:
+      - baikal-config:/var/www/baikal/config
+      - baikal-data:/var/www/baikal/Specific
+
+volumes:
+  # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/baikal.
+  baikal-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/baikal/data
+  baikal-config:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/baikal/config
+
+networks:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-baikal:
+    external: true
+    name: traefik-baikal

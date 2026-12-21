@@ -283,7 +283,7 @@ class HostKeys(unittest.TestCase):
 
 class ServiceUids(unittest.TestCase):
     # AGENTS.md, "Service uids": these Nexus stacks run as uids of their own
-    # (nexus-pub's compose files), so their dirs and secrets belong to them.
+    # (stacks/nexus's compose files), so their dirs and secrets belong to them.
     NEXUS = {"syncthing": 24183, "step-ca": 24184, "suwayomi": 24185, "minecraft": 24186}
 
     def nexus_stacks(self):
@@ -470,6 +470,41 @@ class CollectKeys(unittest.TestCase):
         bad = self.run_on({"a.pub": key, "b.pub": "ssh-ed25519 not-a-key\n"})
         self.assertNotEqual(bad.returncode, 0)
         self.assertEqual(bad.stdout, "")
+
+
+class CiChanges(unittest.TestCase):
+    """ci/changes.sh: which CI jobs a pull request's paths need."""
+
+    def run_on(self, *paths, args=()):
+        out = subprocess.run([str(REPO / "ci/changes.sh"), *args], input="\n".join(paths) + "\n",
+                             capture_output=True, text=True, check=True).stdout
+        return {k for k, v in (line.split("=") for line in out.split()) if v == "true"}
+
+    def test_a_stack_runs_its_group_only(self):
+        self.assertEqual(self.run_on("stacks/nexus/immich/compose.yaml"), {"nexus"})
+        self.assertEqual(self.run_on(".github/workflows/stacks-panda.yml"), {"panda"})
+
+    def test_groups_whose_tests_use_another_stack(self):
+        self.assertEqual(self.run_on("stacks/traefik-crowdsec/compose.yaml"),
+                         {"traefik-crowdsec", "authentik", "ip-valet"})
+        self.assertEqual(self.run_on("stacks/authentik/compose.yml"), {"authentik", "ip-valet"})
+
+    def test_ansible_and_docs(self):
+        self.assertEqual(self.run_on("roles/stacks/tasks/up.yml"), {"ansible"})
+        self.assertEqual(self.run_on("README.md", "roles/stacks/README.md", "inventory/host_vars/nexus.yml",
+                                     "docs/firewall.md", "stacks/README.md"), set())
+
+    def test_ci_itself_and_all(self):
+        everything = self.run_on(args=["--all"])
+        self.assertIn("ansible", everything)
+        self.assertEqual(self.run_on(".github/workflows/ci.yml"), everything)
+        self.assertEqual(self.run_on("ci/changes.sh"), everything)
+
+    def test_every_group_has_its_workflow(self):
+        groups = {p.name for p in (REPO / "stacks").iterdir() if p.is_dir()}
+        self.assertEqual(groups, self.run_on(args=["--all"]) - {"ansible"})
+        for g in groups:
+            self.assertTrue((REPO / f".github/workflows/stacks-{g}.yml").is_file(), g)
 
 
 if __name__ == "__main__":

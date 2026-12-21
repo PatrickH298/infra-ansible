@@ -1,0 +1,16 @@
+{
+  "bind_host": "127.0.0.1",
+  "bind_port": 8098,
+  "targets": {
+    "ci-target": {
+      "mac": "02:00:00:00:00:01",
+      "broadcast_address": "127.0.0.1"
+    }
+  },
+  "requesters": {
+    "ci": {
+      "token": "ci-only-token-not-a-secret",
+      "targets": "*"
+    }
+  }
+}

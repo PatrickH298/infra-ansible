@@ -1,0 +1,206 @@
+# paperless: Paperless-ngx at paperless.holderhub.net, with Redis, Postgres,
+# Gotenberg and Tika. Sign-in through authentik (OpenID Connect).
+#
+# State: Redis, Postgres, Paperless's data and the documents on the stack's
+# dataset, nvmepool/encrypted-parent/docker-volumes/paperless, which Borg
+# backs up off-site. The documents moved there from the HDD pool
+# (hddpool/encrypted-parent/group-replicated/paperless).
+#
+# Secrets come from the vault, as two files infra-ansible writes:
+#  - /srv/secrets/paperless.env, for Paperless: PAPERLESS_SECRET_KEY,
+#    PAPERLESS_DBPASS and PAPERLESS_SOCIALACCOUNT_PROVIDERS (authentik's
+#    client id and secret);
+#  - /srv/secrets/paperless-db.env, for Postgres: POSTGRES_PASSWORD.
+# The database password must keep matching the database.
+
+services:
+  redis:
+    image: docker.io/library/redis:8.12.2@sha256:e490f9a6ba3361161b216cfd6f2fc4126c6e41d63b4c3611fb36dd3f14757030
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    networks:
+      - paperless
+    volumes:
+      - redis-data:/data
+
+  postgress:
+    image: docker.io/library/postgres:18.7@sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+    env_file:
+      - path: /srv/secrets/paperless-db.env
+        required: true
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "paperless", "-d", "paperless"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    networks:
+      - paperless
+    volumes:
+      - postgress-data:/var/lib/postgresql
+
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.2@sha256:c73251886e7a45378371a3995a8dd29868e2e0473b02caf8c1da40f24df52628
+    restart: unless-stopped
+    # Rootless, as 6952:6952, the uid and gid it had before infra-ansible,
+    # which own its data and documents. Started as root with USERMAP_UID,
+    # the image changed its paperless user from 1000 to that uid at every
+    # start, and usermod re-owned the whole application, which belongs to
+    # 1000 in the image: Docker copied each of its files into the new
+    # container first, 14 min on Nexus. Rootless, the image maps nothing.
+    user: "6952:6952"
+    depends_on:
+      postgress:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      gotenberg:
+        condition: service_healthy
+      tika:
+        condition: service_healthy
+    environment:
+      PAPERLESS_REDIS: redis://redis:6379
+      # The database service, by its name in this file.
+      PAPERLESS_DBHOST: postgress
+      PAPERLESS_TIKA_ENABLED: 1
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
+      PAPERLESS_TIKA_ENDPOINT: http://tika:9998
+      PAPERLESS_URL: https://paperless.holderhub.net
+      PAPERLESS_ALLOWED_HOSTS: paperless.holderhub.net
+      PAPERLESS_CSRF_TRUSTED_ORIGINS: https://paperless.holderhub.net,https://paperless.holderhub.net:48000
+      PAPERLESS_CORS_ALLOWED_HOSTS: https://paperless.holderhub.net,https://paperless.holderhub.net:48000
+      PAPERLESS_TIME_ZONE: America/New_York
+      PAPERLESS_OCR_LANGUAGE: eng
+      # Sign-in through authentik; the provider's settings, with its secret,
+      # are PAPERLESS_SOCIALACCOUNT_PROVIDERS in the env file.
+      PAPERLESS_APPS: allauth.socialaccount.providers.openid_connect
+      PAPERLESS_LOGOUT_REDIRECT_URL: https://auth.holderhub.net/application/o/paperless/end-session/
+      PAPERLESS_SOCIAL_AUTO_SIGNUP: "true"
+      PAPERLESS_SOCIALACCOUNT_ALLOW_SIGNUPS: "true"
+    env_file:
+      - path: /srv/secrets/paperless.env
+        required: true
+    # Health: the image's own check (its web server answers).
+    healthcheck:
+      disable: false
+      start_period: 300s
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.paperless.loadbalancer.server.port=8000
+      - traefik.docker.network=traefik-paperless
+
+      - traefik.http.routers.paperless.rule=Host(`paperless.holderhub.net`)
+      - traefik.http.routers.paperless.service=paperless
+      - traefik.http.routers.paperless.middlewares=personalallowlist@file
+      - traefik.http.routers.paperless.entrypoints=websecure
+
+      - traefik.http.routers.paperless-mtls.rule=Host(`paperless.holderhub.net`)
+      - traefik.http.routers.paperless-mtls.entrypoints=mtls
+      - traefik.http.routers.paperless-mtls.service=paperless
+    networks:
+      - paperless
+      - traefik-paperless
+    volumes:
+      # nocopy: into an empty dataset directory, Docker would copy the
+      # image's directory, and give the directory the image's owner.
+      - type: volume
+        source: paperless-data
+        target: /usr/src/paperless/data
+        volume:
+          nocopy: true
+      - type: volume
+        source: paperless-documents
+        target: /usr/src/paperless/media
+        volume:
+          nocopy: true
+      # The image declares these too; unused here, so a tmpfs rather than a
+      # new, empty anonymous volume on every start. Writable by anyone, as
+      # /tmp is (1777): Docker makes a tmpfs root's, 0755, and Paperless,
+      # rootless, refuses to start without a consume directory it can write.
+      - type: tmpfs
+        target: /usr/src/paperless/consume
+        tmpfs:
+          mode: 01777  # yamllint disable-line rule:octal-values
+      - type: tmpfs
+        target: /usr/src/paperless/export
+        tmpfs:
+          mode: 01777  # yamllint disable-line rule:octal-values
+
+  gotenberg:
+    image: docker.io/gotenberg/gotenberg:8.40.0@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996
+    restart: unless-stopped
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+      - "--chromium-allow-list=file:///tmp/.*"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    networks:
+      - paperless
+
+  tika:
+    image: docker.io/apache/tika:4.3.0@sha256:12c38d08541b5cfc5b2da7c1da8f561444fefed96a34ced42d3241c98f073864
+    restart: unless-stopped
+    healthcheck:
+      # The image has no curl: an HTTP request with bash.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9998 && printf 'GET /version HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    networks:
+      - paperless
+
+volumes:
+  redis-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/paperless/redis
+  postgress-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/paperless/postgress
+  paperless-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/paperless/data
+  # The documents. A volume of a new name for their new place: Docker keeps
+  # the device a volume was created with, so paperless-media, unused now,
+  # still points at the HDD pool.
+  paperless-documents:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/paperless/media
+
+networks:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-paperless:
+    external: true
+    name: traefik-paperless
+  # The stack's own: its way out, and the services among themselves.
+  paperless:

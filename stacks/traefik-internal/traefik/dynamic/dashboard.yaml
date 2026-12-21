@@ -1,0 +1,33 @@
+# The dashboard's router, from DASHBOARD_HOST and DASHBOARD_MIDDLEWARES in
+# .env (overlays/dashboard.yaml). Without that overlay it renders to nothing.
+#
+# This file is a Go template, rendered by Traefik with the container's
+# environment. Template syntax is evaluated inside comments too, so comments
+# here must not contain template braces.
+#
+# Fails closed: a host name that is not one, an empty middleware list, or any
+# middleware name that is not letters, digits, - and _ (with an optional
+# @provider) renders no router at all, so the dashboard answers 404. It never
+# renders one with fewer middlewares than asked for, and a typo cannot break
+# the YAML of this file, which would take down every router on the host.
+{{- $host := env "INGRESS_DASHBOARD_HOST" | trim }}
+{{- $list := env "INGRESS_DASHBOARD_MIDDLEWARES" | trimAll ", " }}
+{{- $ok := and (regexMatch "^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$" $host) (ne $list "") }}
+{{- range $mw := regexSplit "[ ,]+" $list -1 }}
+{{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9_-]*(@[a-z]+)?$" $mw) }}
+{{- $ok = false }}
+{{- end }}
+{{- end }}
+{{- if $ok }}
+http:
+  routers:
+    traefik-dashboard:
+      rule: "Host(`{{ $host }}`)"
+      entryPoints:
+        - websecure
+      service: api@internal
+      middlewares:
+{{- range $mw := regexSplit "[ ,]+" $list -1 }}
+        - {{ $mw }}
+{{- end }}
+{{- end }}

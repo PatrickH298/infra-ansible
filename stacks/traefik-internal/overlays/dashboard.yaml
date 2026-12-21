@@ -1,0 +1,25 @@
+# Overlay: Traefik's dashboard and API, at https://DASHBOARD_HOST/, behind
+# the middlewares DASHBOARD_MIDDLEWARES names.
+#
+# Turn it on in .env:
+#   COMPOSE_FILE=compose.yaml:overlays/dashboard.yaml:...
+#   DASHBOARD_HOST=traefik.example.com
+#   DASHBOARD_MIDDLEWARES=personalallowlist@file,authentik@file
+#
+# DASHBOARD_MIDDLEWARES is required: the dashboard shows every router, service
+# and middleware on the host, so it never runs without at least one. List the
+# allowlist first, so addresses off it never even get a sign-in prompt.
+# authentik@file needs AUTHENTIK_OUTPOST_URL (traefik/dynamic/authentik.yaml).
+#
+# The router is traefik/dynamic/dashboard.yaml. If either value is malformed,
+# it renders no router at all (the dashboard answers 404) rather than one
+# with fewer middlewares.
+services:
+  traefik:
+    environment:
+      TRAEFIK_API: "true"
+      TRAEFIK_API_DASHBOARD: "true"
+      # Never on an entry point of its own without TLS.
+      TRAEFIK_API_INSECURE: "false"
+      INGRESS_DASHBOARD_HOST: ${DASHBOARD_HOST:?set DASHBOARD_HOST in .env to the dashboard's host name}
+      INGRESS_DASHBOARD_MIDDLEWARES: ${DASHBOARD_MIDDLEWARES:?set DASHBOARD_MIDDLEWARES in .env; the dashboard is never served without a middleware}

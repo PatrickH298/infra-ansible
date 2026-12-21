@@ -1,0 +1,44 @@
+name: "Stacks: panda"
+
+# Panda's stacks (stacks/panda): Technitium and wol-relay. Called by ci.yml
+# when they change; its README.md explains the checks.
+on:
+  workflow_call:
+
+permissions: {}
+
+defaults:
+  run:
+    working-directory: stacks/panda
+
+jobs:
+  compose:
+    name: Compose config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run ci/check-compose.sh
+        run: ci/check-compose.sh
+
+  smoke:
+    name: Smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Docker versions
+        run: docker version && docker compose version
+
+      - name: Run ci/smoke-test.sh
+        run: ci/smoke-test.sh

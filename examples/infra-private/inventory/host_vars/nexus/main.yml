@@ -4,7 +4,7 @@ borg_repo: ssh://u123456-sub4@u123456.your-storagebox.de:23/./borg
 # Nexus's private stacks, as stacks in infra-ansible (roles/stacks/README.md
 # there explains every key), with their compose files in this repository's
 # stacks/, one directory each. They start after infra-ansible's stacks for
-# Nexus (Traefik and nexus-pub's). Pi fetches this repository from GitHub
+# Nexus (Traefik and stacks/nexus's). Pi fetches this repository from GitHub
 # with the token in its ~/.git-credentials. Behind Traefik, a stack's network
 # goes in files/nexus/traefik/compose.private.yaml.
 private_stacks: []

@@ -1,0 +1,8 @@
+# CI only (ci/smoke-test.sh): Suwayomi's own sign-in on, as Nexus's
+# server.conf has it, so the health check is tested the way Nexus runs it. The
+# image writes AUTH_MODE into server.conf at each start. No credentials: the
+# checks make requests without them.
+services:
+  suwayomi:
+    environment:
+      AUTH_MODE: BASIC_AUTH

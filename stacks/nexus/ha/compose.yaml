@@ -1,0 +1,61 @@
+# ha: Home Assistant at ha.holderhub.net.
+#
+# Traefik reaches it over traefik-ha, which has a fixed subnet,
+# 172.18.200.0/24, with Traefik at 172.18.200.2 (Nexus's networks file in
+# infra-ansible). Home Assistant trusts X-Forwarded-For from that address
+# alone; in its configuration.yaml:
+#
+#   http:
+#     use_x_forwarded_for: true
+#     trusted_proxies:
+#       - 172.18.200.2
+
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
+    restart: unless-stopped
+    environment:
+      - TZ=America/New_York
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.ha.loadbalancer.server.port=8123
+      - traefik.docker.network=traefik-ha
+
+      - traefik.http.routers.ha.rule=Host(`ha.holderhub.net`)
+      - traefik.http.routers.ha.service=ha
+      - traefik.http.routers.ha.middlewares=haallowlist@file
+      - traefik.http.routers.ha.entrypoints=websecure
+
+      - traefik.http.routers.ha-mtls.rule=Host(`ha.holderhub.net`)
+      - traefik.http.routers.ha-mtls.entrypoints=mtls
+      - traefik.http.routers.ha-mtls.service=ha
+    healthcheck:
+      # The web server answers, from inside the container (no proxy, so no
+      # X-Forwarded-For to check).
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8123/manifest.json"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+      start_interval: 5s
+    networks:
+      # Its way out, to the internet and the devices it controls.
+      default: {}
+      traefik-ha: {}
+    volumes:
+      - ha-data:/config
+
+volumes:
+  # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/ha.
+  ha-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/ha/data
+
+networks:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-ha:
+    external: true
+    name: traefik-ha

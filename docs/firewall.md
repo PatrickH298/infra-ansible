@@ -14,7 +14,7 @@ addresses are not static and are not used between them.
 | --- | --- | --- |
 | Pi | 10.10.40.45 | Runs Ansible; nothing connects to it but people |
 | Panda | 10.10.10.2 | Technitium DNS for Nexus and Pi; on several VLANs, this is the address Ansible and DNS use |
-| Nexus | 10.10.10.10 | nexus-pub's stacks; `nexus.holderhub.net` is the home connection's public address (cloudflareddns) |
+| Nexus | 10.10.10.10 | the stacks in stacks/nexus; `nexus.holderhub.net` is the home connection's public address (cloudflareddns) |
 | Authentik | 18.217.128.50 | Lightsail VM; its firewall is Terraform in cloud-infra |
 | Bytebandit | 3.150.102.119 | Lightsail VM; same |
 
@@ -35,7 +35,7 @@ addresses are not static and are not used between them.
 
 ## Panda's services
 
-What Panda's stacks serve (traefik-internal and panda-pub, in Panda's
+What Panda's stacks serve (stacks/traefik-internal and stacks/panda, in Panda's
 inventory).
 
 | From | To | Protocol and port | Why |
@@ -47,7 +47,7 @@ inventory).
 
 ## Nexus's services
 
-What Nexus's public stacks serve and use (traefik-internal and nexus-pub, in
+What Nexus's public stacks serve and use (stacks/traefik-internal and stacks/nexus, in
 Nexus's inventory). The private stacks' connections are in infra-private.
 
 | From | To | Protocol and port | Why |

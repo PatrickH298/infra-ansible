@@ -1,0 +1,6 @@
+# CI only: loaded by ci/smoke-test.sh with SKIP_IPV6=1, on machines whose
+# kernel has no IPv6, where Docker cannot create the IPv6 network compose.yaml
+# asks for. Never on a host.
+networks:
+  default:
+    enable_ipv6: false

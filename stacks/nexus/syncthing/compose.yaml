@@ -1,0 +1,155 @@
+# syncthing: Syncthing, which keeps folders in sync between Nexus and your
+# devices. Its web GUI is at syncthing.holderhub.net; your devices connect on
+# TCP 22000, published here and forwarded by the router. Syncthing accepts
+# only the devices it knows, by their certificates.
+#
+# Runs as 24183:24183 (PUID and PGID), a uid and gid of its own that
+# nothing else on Nexus uses: it holds Syncthing's keys, and 1000 is the
+# image's default, which other images share. Its config and its folders
+# belong to it. Each folder is its own dataset under group-replicated/syncthing,
+# with an off-site copy, apart from bitwarden-backup: hddpool/bitwarden-backups,
+# outside encrypted-parent and unencrypted on purpose (it holds Bitwarden's
+# exports, encrypted themselves), used by this stack alone.
+#
+# The device paths below keep the trailing slashes they were created with:
+# Docker keeps a volume's options from its creation, so never change one.
+
+services:
+  syncthing:
+    image: syncthing/syncthing:2.2.0@sha256:49a99e4b6c1304ecd7b726a0fc04c6481a51aa47b5b1cecfb7b595f2ef4f9078
+    restart: unless-stopped
+    # Syncthing took its device name from it.
+    hostname: nexus
+    environment:
+      STGUIADDRESS: 0.0.0.0:8384
+      # No effect in Syncthing 2, which creates no default folder (2.1.7, tested).
+      STNODEFAULTFOLDER: "1"
+      PUID: "24183"
+      PGID: "24183"
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.syncthing.loadbalancer.server.port=8384
+      - traefik.docker.network=traefik-syncthing
+
+      - traefik.http.routers.syncthing.rule=Host(`syncthing.holderhub.net`)
+      - traefik.http.routers.syncthing.service=syncthing
+      - traefik.http.routers.syncthing.middlewares=personalallowlist@file
+      - traefik.http.routers.syncthing.entrypoints=websecure
+
+      - traefik.http.routers.syncthing-mtls.rule=Host(`syncthing.holderhub.net`)
+      - traefik.http.routers.syncthing-mtls.entrypoints=mtls
+      # - traefik.http.routers.syncthing-mtls.middlewares=authentik@file
+      - traefik.http.routers.syncthing-mtls.service=syncthing
+    healthcheck:
+      # The image's own, checked every 5 s until it first passes.
+      test: ["CMD-SHELL", "curl -fkLsS -m 2 127.0.0.1:8384/rest/noauth/health | grep -o --color=never OK || exit 1"]
+      interval: 1m
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
+    networks:
+      # Its way out (discovery, relays, your devices), and the network its
+      # published port needs.
+      default: {}
+      traefik-syncthing: {}
+    ports:
+      # Your devices: on the LAN, and from the internet through the router.
+      - "22000:22000/tcp"
+    stop_grace_period: 30s
+    tmpfs:
+      # The image's VOLUME, its home directory: it holds only the mountpoints
+      # below (STHOMEDIR is config).
+      - /var/syncthing
+    volumes:
+      - syncthing-personal-drive:/var/syncthing/personal-drive
+      - syncthing-obsidian:/var/syncthing/obsidian
+      - syncthing-bitwarden-backup:/var/syncthing/bitwarden-backup
+      - syncthing-wallpapers:/var/syncthing/wallpapers
+      - syncthing-vr-games:/var/syncthing/vr-games
+      - syncthing-sms-backup:/var/syncthing/sms-backup
+      - syncthing-phone-dcim:/var/syncthing/phone-dcim
+      - syncthing-phone-pictures:/var/syncthing/phone-pictures
+      - syncthing-tablet-mihon:/var/syncthing/tablet-mihon
+      - syncthing-config:/var/syncthing/config
+      - syncthing-whatsapp:/var/syncthing/whatsapp
+
+volumes:
+  # Each on its own dataset under
+  # hddpool/encrypted-parent/group-replicated/syncthing.
+  syncthing-personal-drive:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/group-replicated/syncthing/personal-drive/
+  syncthing-obsidian:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/group-replicated/syncthing/obsidian/
+  # Its own dataset, hddpool/bitwarden-backups: unencrypted on purpose.
+  syncthing-bitwarden-backup:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/bitwarden-backups
+  syncthing-wallpapers:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/group-replicated/syncthing/wallpapers/
+  syncthing-vr-games:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/group-replicated/syncthing/vr-games/
+  syncthing-sms-backup:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/group-replicated/syncthing/sms-backup/
+  syncthing-phone-dcim:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/group-replicated/syncthing/phone-dcim/
+  syncthing-phone-pictures:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/group-replicated/syncthing/phone-pictures/
+  syncthing-tablet-mihon:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/group-replicated/syncthing/mihon/
+  syncthing-whatsapp:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/group-replicated/syncthing/whatsapp/
+
+  # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/syncthing:
+  # its configuration, keys and database.
+  syncthing-config:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/syncthing/config/
+
+networks:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-syncthing:
+    external: true
+    name: traefik-syncthing

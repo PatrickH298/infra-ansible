@@ -1,0 +1,32 @@
+# Address allowlists for the LAN at home, the same on both hosts. Traefik
+# renders every file in this directory as a Go template before parsing it,
+# comments included, so never write template braces here.
+#
+# A router opts in with
+#   traefik.http.routers.<name>.middlewares=personalallowlist@file
+# and answers 403 to every other address. List it before any sign-in
+# middleware, so addresses off the list never get a prompt.
+#
+# Traefik sees clients' real addresses: Docker's published ports keep the
+# source address for IPv4, and IPv6 clients arrive natively (Traefik's network
+# has IPv6). A request from a container on the same host to the host's own
+# address arrives from a Docker gateway address, which no list here allows.
+http:
+  middlewares:
+    personalallowlist:
+      ipAllowList:
+        sourceRange:
+          - 10.10.10.0/24
+          - 10.10.20.0/24
+          - 10.10.80.0/24
+          - 10.10.100.0/24
+
+    haallowlist:
+      ipAllowList:
+        sourceRange:
+          - 10.10.10.0/24
+          - 10.10.20.0/24
+          - 10.10.80.0/24
+          - 10.30.10.0/24
+          - 10.10.100.2/32
+          - 10.10.100.3/32

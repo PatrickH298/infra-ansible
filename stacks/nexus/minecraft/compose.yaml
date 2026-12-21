@@ -1,0 +1,54 @@
+# minecraft: the Better Create Aeronautics modpack server, on port 25565
+# (forwarded from the internet).
+#
+# No CurseForge API key: the image includes one (on Java 17 and newer), which
+# fetches the modpack.
+#
+# Pinned to the digest Nexus ran when infra-ansible took over: no version tag
+# points at it any more, so the tag is latest and Renovate proposes each new
+# digest for review.
+
+services:
+  minecraft:
+    image: itzg/minecraft-server:latest@sha256:e44d2a0cf87c724118efbe88ef4cd167104fc0c216b95942f1bd83ff06b6c529
+    restart: unless-stopped
+    # The server console, for `docker attach`.
+    tty: true
+    stdin_open: true
+    environment:
+      EULA: "TRUE"
+      # A uid and gid of its own for the server, not the image's default
+      # (1000), which other images share. The image starts as root, gives
+      # /data to them if it belongs to another uid, then runs as them.
+      UID: "24186"
+      GID: "24186"
+      TYPE: "AUTO_CURSEFORGE"
+      CF_PAGE_URL: "https://www.curseforge.com/minecraft/modpacks/better-createaeronautics"
+      MEMORY: "16G"
+      ICON: "https://cdn.discordapp.com/icons/1000797595179958272/da2f3067e63ef2a069381d7ba47c8797.webp?size=2048"
+      TZ: "America/New_York"
+    # Health: the image's own check (mc-health). The first start downloads
+    # the modpack and generates the world: give it time.
+    healthcheck:
+      disable: false
+      start_period: 600s
+    # The server saves the world on SIGTERM.
+    stop_grace_period: 60s
+    networks:
+      - minecraft
+    ports:
+      - "25565:25565"
+    volumes:
+      - minecraft-data:/data
+
+volumes:
+  # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/minecraft.
+  minecraft-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/minecraft/data
+
+networks:
+  minecraft:

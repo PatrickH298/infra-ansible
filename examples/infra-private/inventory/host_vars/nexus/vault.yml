@@ -4,10 +4,10 @@ vault_borg_passphrase: replace-me
 # The private key of this host's Storage Box sub-account (ed25519): the
 # whole key file, as a block (vault_borg_ssh_key: |, then the file indented).
 vault_borg_ssh_key: replace-me
-# Nexus's Traefik (traefik-internal): Cloudflare token for Nexus only,
+# Nexus's Traefik (stacks/traefik-internal): Cloudflare token for Nexus only,
 # Zone / Zone / Read and Zone / DNS / Edit on holderhub.net.
 vault_cloudflare_dns_token: replace-me
-# nexus-pub's stacks: its README.md, "The vault", says what each is.
+# stacks/nexus's stacks: its README.md, "The vault", says what each is.
 vault_authentik_outpost_token: replace-me
 vault_bytedav_htpasswd: |
   user:$2y$05$replace-me

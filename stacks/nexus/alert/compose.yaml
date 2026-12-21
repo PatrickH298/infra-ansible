@@ -1,0 +1,51 @@
+# alert: Gotify, the notification server at alert.holderhub.net. Beszel and
+# Uptime Kuma send their alerts to it over alert-apps, a network this stack
+# creates (so it starts before them in Nexus's inventory).
+
+services:
+  gotify:
+    image: gotify/server:3.2.0@sha256:0d136716127ca81f2ffd451b9aaf98c3e9e335e50c0c16d5a49180b5a40468eb
+    restart: unless-stopped
+    # Owns its directory on the stack's dataset.
+    user: "5945:5945"
+    # Health: the image's own check (GET /health).
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.alert.loadbalancer.server.port=80
+      - traefik.docker.network=traefik-alert
+
+      - traefik.http.routers.alert.rule=Host(`alert.holderhub.net`)
+      - traefik.http.routers.alert.service=alert
+      - traefik.http.routers.alert.middlewares=personalallowlist@file
+      - traefik.http.routers.alert.entrypoints=websecure
+
+      - traefik.http.routers.alert-mtls.rule=Host(`alert.holderhub.net`)
+      - traefik.http.routers.alert-mtls.entrypoints=mtls
+      - traefik.http.routers.alert-mtls.service=alert
+    networks:
+      traefik-alert: {}
+      alert-apps:
+        # The container's name before infra-ansible, which the applications'
+        # notification settings use.
+        aliases:
+          - alert
+    volumes:
+      - alert-data:/app/data
+
+volumes:
+  # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/alert.
+  alert-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/alert/data
+
+networks:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-alert:
+    external: true
+    name: traefik-alert
+  # The applications that send alerts join it, by this name.
+  alert-apps:
+    name: alert-apps

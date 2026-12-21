@@ -9,11 +9,9 @@ the machines at home (Panda, Nexus and Pi). Pi runs it:
   the setup of a new VM, stacks down and up for a reboot.
 
 Terraform in [cloud-infra](https://github.com/PatrickH298/cloud-infra) creates
-the cloud resources. The compose repositories (traefik-crowdsec,
-authentik-server, ipvalet-personal-deployment, traefik-internal, panda-pub,
-nexus-pub and the rest) stay the source of truth for what each stack runs. A
-repository holds one stack, or several in a directory each (panda-pub:
-Panda's Technitium and wol-relay; nexus-pub: Nexus's public stacks).
+the cloud resources. The compose stacks are here too, in
+[`stacks/`](stacks/README.md), so a stack and its inventory entry change in
+one pull request and deploy from the same commit.
 
 This repository is public. Secrets and Nexus's private stacks live in
 **infra-private**, a private GitHub repository ([its layout](examples/infra-private/README.md)).
@@ -46,10 +44,12 @@ IP addresses are fine here.
 | `bin/infra-run` | What Pi runs: order, dependencies, notifications ([Runs](#runs)) |
 | `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
 | `bootstrap/first-login.sh` | Creates the `admin` and `ansible` users on a host Ansible does not manage yet |
+| `stacks/` | The compose stacks, one directory per group ([stacks/README.md](stacks/README.md)) |
 | `files/` | Public files placed into stacks (ip-valet's client CA certificate) |
 | `examples/infra-private/` | infra-private's layout, without secrets |
 | `docs/firewall.md` | The connections the network must allow |
 | `tests/` | Unit tests, and an end-to-end test in Debian 13 containers |
+| `ci/` | CI's pinned tools, and `changes.sh`: which jobs a pull request needs |
 
 Each role's `defaults/main.yml` lists and explains its settings.
 [roles/stacks/README.md](roles/stacks/README.md) describes a stack's keys. A
@@ -314,10 +314,10 @@ a start leaves that stack down
 
 Docker's own networks keep out of 172.18.0.0/16, where each network that needs
 static addresses gets a /24 of its own (`docker_daemon_extra` in
-`host_vars/nexus.yml`). 172.18.200.0 to 172.18.250.255 is nexus-pub's; the
+`host_vars/nexus.yml`). 172.18.200.0 to 172.18.250.255 is stacks/nexus's; the
 private stacks take theirs from the rest.
 
-Traefik's networks on Nexus come from two files: nexus-pub's applications in
+Traefik's networks on Nexus come from two files: stacks/nexus's applications in
 `files/nexus/traefik/compose.override.yaml` here, the private stacks' in
 infra-private's `files/nexus/traefik/compose.private.yaml`.
 
@@ -592,7 +592,17 @@ tests/run.sh
 CI (`.github/workflows/ci.yml`) runs yamllint, ansible-lint (production
 profile), shellcheck, actionlint, zizmor, the unit tests, `playbooks/check.yml`
 against the real inventory, and the end-to-end test. The ZFS helper is tested
-separately on GitHub's runner with file-backed pools.
+separately on GitHub's runner with file-backed pools. Each group of stacks has
+its compose checks and smoke tests in `.github/workflows/stacks-<group>.yml`
+([stacks/README.md](stacks/README.md)).
 
-Renovate keeps ansible-core, the collections, the CI tools and the Actions
-pinned and current. Nothing merges itself.
+A pull request runs only what its paths need (`ci/changes.sh`): a change to
+one stack runs the lint job and that group's tests, not the end-to-end test.
+A push to `main`, the weekly run (Tuesday) and a run by hand run everything.
+The one required check is `CI passed`, which waits for every job and accepts
+the ones a pull request did not need.
+
+Renovate (`renovate.json`) keeps ansible-core, the collections, the stacks'
+images, the CI tools and the Actions pinned and current. Image updates and
+Ansible wait for review; CI-only tooling (minor and patch) merges itself once
+CI passes.

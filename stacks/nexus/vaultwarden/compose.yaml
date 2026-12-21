@@ -1,0 +1,48 @@
+# vaultwarden: Vaultwarden, the Bitwarden-compatible password manager at
+# vaultwarden.holderhub.net. Sign-ups are closed.
+#
+# State: its database, attachments and keys, on the stack's dataset,
+# nvmepool/encrypted-parent/docker-volumes/vaultwarden.
+
+services:
+  vaultwarden:
+    image: vaultwarden/server:1.37.5@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f
+    restart: unless-stopped
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik-vaultwarden
+      - traefik.http.services.vaultwarden.loadbalancer.server.port=80
+
+      - traefik.http.routers.vaultwarden.rule=Host(`vaultwarden.holderhub.net`)
+      - traefik.http.routers.vaultwarden.service=vaultwarden
+      - traefik.http.routers.vaultwarden.middlewares=personalallowlist@file
+      - traefik.http.routers.vaultwarden.entrypoints=websecure
+
+      - traefik.http.routers.vaultwarden-mtls.rule=Host(`vaultwarden.holderhub.net`)
+      - traefik.http.routers.vaultwarden-mtls.entrypoints=mtls
+      - traefik.http.routers.vaultwarden-mtls.service=vaultwarden
+    environment:
+      DOMAIN: "https://vaultwarden.holderhub.net"
+      SIGNUPS_ALLOWED: "false"
+    # Health: the image's own check (/healthcheck.sh).
+    networks:
+      # Its way out (icons, push notifications), as before the move.
+      default: {}
+      traefik-vaultwarden: {}
+    # user: '8791:8791'
+    volumes:
+      - vaultwarden-data:/data
+
+volumes:
+  vaultwarden-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/vaultwarden/data
+
+networks:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-vaultwarden:
+    external: true
+    name: traefik-vaultwarden

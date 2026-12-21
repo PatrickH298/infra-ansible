@@ -56,8 +56,8 @@ Every variable the vault must define, and where it is used:
 | `vault_heartbeat_url` | each host's `vault.yml` | That host's 5-minute healthchecks.io check (roles/heartbeat) |
 | `vault_borg_passphrase`, `vault_borg_ssh_key` | each host's `vault.yml` | Its Borg repository and Storage Box sub-account (roles/borg) |
 | `vault_cloudflare_dns_token` | `authentik`, `bytebandit`, `panda`, `nexus` | The ingress's certificates; each host its own token |
-| `vault_wol_relay_config` | `panda` | wol-relay's whole `config.json`, tokens inline (panda-pub's `wol-relay/secrets/README.md`) |
-| `vault_authentik_outpost_token`, `vault_bytedav_htpasswd`, `vault_cloudflare_ddns_token`, `vault_immich_db_password`, `vault_ipvalet_dashboard_api_key`, `vault_ipvalet_dashboard_oidc_client_secret`, `vault_ipvalet_dashboard_oidc_allowed_groups`, `vault_ipvalet_unifi_worker_key`, `vault_ipvalet_unifi_controller_key`, `vault_paperless_db_password`, `vault_paperless_secret_key`, `vault_paperless_oidc_providers` | `nexus` | nexus-pub's stacks (its README.md, "The vault") |
+| `vault_wol_relay_config` | `panda` | wol-relay's whole `config.json`, tokens inline (stacks/panda's `wol-relay/secrets/README.md`) |
+| `vault_authentik_outpost_token`, `vault_bytedav_htpasswd`, `vault_cloudflare_ddns_token`, `vault_immich_db_password`, `vault_ipvalet_dashboard_api_key`, `vault_ipvalet_dashboard_oidc_client_secret`, `vault_ipvalet_dashboard_oidc_allowed_groups`, `vault_ipvalet_unifi_worker_key`, `vault_ipvalet_unifi_controller_key`, `vault_paperless_db_password`, `vault_paperless_secret_key`, `vault_paperless_oidc_providers` | `nexus` | stacks/nexus's stacks (its README.md, "The vault") |
 | `vault_authentik_env` | `authentik` | `/srv/secrets/authentik.env`, whole |
 | `vault_ipvalet_postgres_password`, `vault_ipvalet_sso_web_api_key`, `vault_ipvalet_sso_web_oidc_client_secret`, `vault_ipvalet_outpost_token` | `bytebandit` | ip-valet's secrets; the database URL is built from the password |
 

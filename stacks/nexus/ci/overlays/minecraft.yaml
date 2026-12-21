@@ -1,0 +1,9 @@
+# CI only (ci/smoke-test.sh): the modpack takes far longer to fetch than a
+# test should. A plain server instead, with the same volume, port and health
+# check.
+services:
+  minecraft:
+    environment:
+      TYPE: VANILLA
+      VERSION: LATEST
+      MEMORY: 1G
