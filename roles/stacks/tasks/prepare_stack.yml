@@ -1,32 +1,38 @@
-# One stack's tree on Pi (delegated by prepare.yml): its directory in its
-# repository's checkout (path, or the whole repository) without .git, the
-# files the inventory places into it, and its .env.
+# One stack's tree on Pi (delegated by prepare.yml): its directory (in its
+# repository's checkout, or in infra-ansible's or infra-private's own) without
+# .git, the files the inventory places into it, and its .env.
 
 - name: "Stage {{ stack_name }}"
   vars:
     stack: "{{ stacks_all | selectattr('name', 'eq', stack_name) | first }}"
-    checkout: "{{ stacks_repos_dir }}/{{ stack | stack_checkout }}"
-    source: "{{ checkout }}{{ ('/' ~ stack.path) if stack.path is defined else '' }}"
+    source: "{{ stack | stack_source(stacks_repos_dir, infra_repo_dir, infra_private_dir) }}"
+    # Where the directory comes from, for the messages below.
+    origin: >-
+      {{ ('infra-ansible' if stack.src is defined else 'infra-private' if stack.private_src is defined
+          else stack.repo ~ '@' ~ stack.ref | default('main')) }}
     tree: "{{ stacks_stage_dir }}/{{ stack_name }}"
   block:
     - name: "Check that the repository was fetched for {{ stack_name }}"
       ansible.builtin.stat:
-        path: "{{ checkout }}/.git"
+        path: "{{ stacks_repos_dir }}/{{ stack | stack_checkout }}/.git"
       register: stacks_checkout
+      when: stack.repo is defined
 
     - name: "Stop if it never was, for {{ stack_name }}"
       ansible.builtin.fail:
         msg: "{{ stack.repo }} has never been fetched for {{ stack_name }}: see playbooks/fetch.yml's output."
-      when: not stacks_checkout.stat.exists
+      when: stack.repo is defined and not stacks_checkout.stat.exists
 
-    - name: "Check the stack's directory in the repository, for {{ stack_name }}"
+    - name: "Check the stack's directory, for {{ stack_name }}"
       ansible.builtin.stat:
         path: "{{ source }}"
       register: stacks_source
 
-    - name: "Stop if the repository has no such directory, for {{ stack_name }}"
+    - name: "Stop if there is no such directory, for {{ stack_name }}"
       ansible.builtin.fail:
-        msg: "{{ stack.repo }}@{{ stack.ref | default('main') }} has no directory {{ stack.path }} (path of {{ stack_name }})."
+        msg: >-
+          {{ origin }} has no directory
+          {{ stack.src | default(stack.private_src | default(stack.path | default('.'))) }} ({{ stack_name }}).
       when: not (stacks_source.stat.isdir | default(false))
 
     - name: "Copy the checkout of {{ stack_name }}"
@@ -51,7 +57,7 @@
           {{ infra_private_dir }}/{{ item.private_src }}
           {%- elif item.stack is defined -%}
           {%- set other = stacks_all | selectattr('name', 'eq', item.stack) | first -%}
-          {{ stacks_repos_dir }}/{{ other | stack_checkout }}{{ ('/' ~ other.path) if other.path is defined else '' }}/{{ item.src }}
+          {{ other | stack_source(stacks_repos_dir, infra_repo_dir, infra_private_dir) }}/{{ item.src }}
           {%- else -%}
           {{ infra_repo_dir }}/{{ item.src }}
           {%- endif -%}

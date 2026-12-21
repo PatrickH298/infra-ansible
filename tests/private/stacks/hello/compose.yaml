@@ -1,0 +1,19 @@
+# Test stack in a repository the run already has, not one it fetches:
+# authentik deploys it twice, as `own` (src, from infra-ansible's checkout)
+# and as `private` (private_src, from infra-private's, which the test sets to
+# tests/private).
+services:
+  hello:
+    image: 172.29.250.21:5000/busybox:1.37
+    # busybox as PID 1 ignores SIGTERM; an init stops it at once.
+    init: true
+    command: ["sh", "-c", "exec httpd -f -p 8082 -h /site"]
+    volumes:
+      - ./site:/site:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8082/index.html >/dev/null"]
+      interval: 2s
+      timeout: 2s
+      retries: 3
+      start_period: 3s
+    restart: unless-stopped

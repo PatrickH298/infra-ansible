@@ -1,7 +1,7 @@
 #!/bin/bash
 # End-to-end test: infra-run against Debian 13 containers.
 #
-#   authentik  a "cloud VM": set up from scratch, two stacks
+#   authentik  a "cloud VM": set up from scratch, four stacks
 #   panda      a "host at home": taken over by the daily run, one stack
 #   pi         Pi's roles (the control role), managed over SSH here
 #   storagebox the Borg server, one user per host
@@ -267,6 +267,10 @@ on authentik test -f /opt/stacks/proxy/config/placed.txt || fail "file from infr
 on authentik grep -q EXTRA /opt/stacks/proxy/compose.extra.yaml || fail "file from another stack not placed"
 on authentik test -f /opt/stacks/proxy/compose.yaml || fail "the stack's directory (path) was not deployed"
 on authentik test -e /opt/stacks/proxy/README.md && fail "the rest of the repository was deployed with the stack"
+[[ $(running authentik own) -ge 1 && $(running authentik private) -ge 1 ]] || fail "stacks from src and private_src not running"
+on authentik test -f /opt/stacks/own/compose.yaml || fail "the stack from src (infra-ansible) was not deployed"
+on authentik test -f /opt/stacks/private/compose.yaml || fail "the stack from private_src (infra-private) was not deployed"
+on authentik test -f /opt/stacks/own/site/from-private.html || fail "file from a private_src stack not placed"
 [[ $(on authentik cat /srv/secrets/web/token) == test-token ]] || fail "secret not written"
 [[ $(on authentik stat -c %a /srv/secrets/web/token) == 400 ]] || fail "secret mode"
 on authentik grep -q '^AllowUsers admin ansible debian$' /etc/ssh/sshd_config.d/00-ansible.conf || fail "sshd: AllowUsers"
@@ -278,7 +282,7 @@ on authentik test -e /etc/ssh/sshd_config.d/00-user-data.conf && fail "first-log
 [[ $(on authentik passwd -S root | awk '{print $2}') == L ]] || fail "root not locked on a cloud VM without a hash"
 on authentik systemctl is-active -q heartbeat.timer || fail "heartbeat timer"
 on authentik dpkg -s unattended-upgrades >/dev/null 2>&1 && fail "unattended-upgrades still installed"
-pass "authentik set up: stacks, files, secrets, users, sshd, heartbeat"
+pass "authentik set up: stacks (from repositories, src and private_src), files, secrets, users, sshd, heartbeat"
 
 step "Refuses anything but one named host"
 for args in "-e target=all" "-e target=authentik,panda" ""; do
@@ -352,7 +356,8 @@ on pi systemctl is-enabled -q infra-daily.timer || fail "pi: daily timer"
 [[ $(on pi stat -c %a /home/ansible/.config/infra/notify.json) == 600 ]] || fail "pi: notify.json mode"
 on pi systemctl cat infra-daily.timer | grep -q 'OnCalendar=\*-\*-\* 05:00:00 America/New_York' || fail "pi: timer schedule"
 (($(pushovers) == count)) || fail "a healthy run sent a Pushover"
-# stack-web serves authentik and panda: fetched once. Plus stack-group.
+# stack-web serves authentik and panda: fetched once. Plus stack-group. own
+# and private, from src and private_src, need no checkout of their own.
 checkouts=$(find "$INFRA_CACHE_DIR/repos/stacks" -mindepth 1 -maxdepth 1 -type d | wc -l)
 ((checkouts == 2)) || fail "expected 2 checkouts, one per repository, found $checkouts"
 pass "daily run: every host ok, backups taken, pings sent, no notification"

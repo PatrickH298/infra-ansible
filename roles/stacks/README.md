@@ -13,10 +13,13 @@ a stack gives it new, empty volumes.
 1. **Fetch** (`fetch.yml`, run by `playbooks/fetch.yml` on Pi): each
    repository at its ref, once however many stacks or hosts use it, into
    `~/.cache/infra/repos/stacks/<repository>@<ref>-<hash>`. If a fetch fails,
-   the last checkout is used.
+   the last checkout is used. A stack with `src` or `private_src` needs no
+   fetch: it is in infra-ansible's or infra-private's checkout, which
+   infra-run has just updated.
 2. **Stage** (`prepare.yml`): first, the host's filesystems listed under
    `mounts` must be mounted ([below](#other-filesystems)). Pi then copies the
-   stack's directory in that checkout (`path`, or the whole repository)
+   stack's directory (`src` in infra-ansible, `private_src` in infra-private,
+   or `path` in its repository's checkout, default the whole repository)
    without `.git`, places the `files` listed below and writes `.env`. Then it
    sends every stack of the
    host to `/opt/stacks/.next/` there with rsync, deleting what is no longer
@@ -57,15 +60,22 @@ not keep state in it. State belongs in named volumes or under `/srv`; the
 
 ## Keys of a stack
 
+Where the stack's compose file comes from: exactly one of `src`,
+`private_src` or `repo`. `src` and `private_src` deploy the stack from the
+same commit as the inventory that lists it, so a stack and its inventory
+entry change in one pull request; they take no `ref` or `path`.
+
 ```yaml
 stacks:
-  - name: ingress            # Compose project name and directory name
-    repo: https://github.com/PatrickH298/traefik-crowdsec   # https://, ssh:// or file:///
-    ref: main                # branch or tag (default main)
-    # The stack's directory in its repository, where its compose file is
-    # (default: the repository's root). For a repository that holds several
-    # stacks, one directory each, such as nexus-stacks/immich.
-    path: immich
+  - name: immich             # Compose project name and directory name
+    # The stack's directory in infra-ansible, relative to its root.
+    src: stacks/immich
+    # Or in infra-private (for private_stacks):
+    # private_src: stacks/immich
+    # Or another repository, fetched at a ref:
+    # repo: https://github.com/PatrickH298/traefik-crowdsec   # https://, ssh:// or file:///
+    # ref: main              # branch or tag (default main)
+    # path: immich           # its directory there (default: the root)
     wait_timeout: 600        # seconds `up --wait` may take (default 600)
 
     # .env in the stack directory. DOCKER_GID (this host's docker group) is
@@ -81,7 +91,7 @@ stacks:
         private_src: files/nexus/app.conf                  # in infra-private
       - path: compose.override.yaml
         stack: ip-valet                                    # from another stack's directory
-        src: ingress/compose.override.yaml                 # (relative to its path)
+        src: ingress/compose.override.yaml                 # (relative to its directory)
       - path: secrets/cf_dns_api_token
         link: /srv/secrets/ingress/cf_dns_api_token        # a symlink to a host file
 
