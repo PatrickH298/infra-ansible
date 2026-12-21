@@ -15,4 +15,3 @@ maintenance_unlock_over_ssh: true
 borg_paths:
   - "{{ control_home }}/.config/infra"
   - "{{ control_home }}/.ssh"
-  - "{{ control_home }}/.git-credentials"
