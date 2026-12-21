@@ -1,11 +1,18 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Nothing merges itself: Pi runs main every morning. Every update waits for review.",
+  "description": "One configuration for the whole repository: Ansible (requirements.txt, requirements.yml), the stacks (stacks/), and CI. Images are pinned by tag and digest; Renovate keeps both current. Nothing that reaches a host merges itself: image updates and Ansible each wait for review, one pull request per stack, and major updates wait for approval on the dependency dashboard first. Pi runs main every morning, so a merged image update reaches its host at the next daily run or sync. CI-only tooling (GitHub Actions, the lint tools, the test images) merges itself once CI passes, majors excepted: it deploys nothing. Updates wait 3 days after their release; an image from a registry that gives no release date (any but Docker Hub) is proposed at once rather than held back for good.",
   "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests"
+    "config:best-practices"
   ],
+  "dependencyDashboard": true,
   "labels": ["dependencies"],
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "internalChecksFilter": "strict",
+  "rebaseWhen": "behind-base-branch",
+  "automerge": false,
+  "gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"],
+  "ignorePaths": ["stacks/authentik/upstream/**"],
   "pip_requirements": {
     "enabled": false
   },
@@ -16,16 +23,81 @@
     "enabled": true,
     "schedule": ["before 6am on monday"]
   },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Versions annotated with a '# renovate:' comment in the ingress's compose files, such as the Traefik CrowdSec plugin",
+      "managerFilePatterns": ["/^stacks/traefik-crowdsec/(.+/)?compose[^/]*\\.ya?ml$/", "/^stacks/traefik-crowdsec/overlays/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*[A-Za-z0-9_]+:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"]
+    },
+    {
+      "customType": "regex",
+      "description": "The curl image stacks/nexus/ci/smoke-test.sh checks the stacks with",
+      "managerFilePatterns": ["/^stacks/nexus/ci/smoke-test\\.sh$/"],
+      "matchStrings": ["curl_image=(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"],
+      "datasourceTemplate": "docker"
+    }
+  ],
   "packageRules": [
+    {
+      "description": "One pull request per stack: the stack's directory in the branch name and the commit message",
+      "matchManagers": ["docker-compose", "dockerfile", "custom.regex"],
+      "matchFileNames": ["stacks/**"],
+      "additionalBranchPrefix": "{{parentDir}}-",
+      "commitMessageSuffix": "({{parentDir}})"
+    },
+    {
+      "description": "Major updates wait for approval on the dependency dashboard",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
     {
       "description": "What Pi runs Ansible with: ansible-core in requirements.txt and the collections in requirements.yml",
       "matchFileNames": ["requirements.txt", "requirements.in", "requirements.yml"],
       "groupName": "Ansible"
     },
     {
+      "description": "Postgres never jumps a major version: that needs a dump and restore (each stack's README)",
+      "matchPackageNames": ["postgres", "docker.io/library/postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "Immich's server and machine learning move together",
+      "matchPackageNames": ["ghcr.io/immich-app/immich-server", "ghcr.io/immich-app/immich-machine-learning"],
+      "groupName": "Immich"
+    },
+    {
+      "description": "Immich's database image changes only by hand, with Immich's release notes",
+      "matchPackageNames": ["ghcr.io/immich-app/postgres"],
+      "enabled": false
+    },
+    {
+      "description": "authentik and its outposts: patches for the running release line apart from the next line. Merge authentik's update (stacks/authentik) first: an outpost must never be newer than the server (the lint job checks ip-valet's)",
+      "matchPackageNames": ["ghcr.io/goauthentik/server", "ghcr.io/goauthentik/proxy"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "ip-valet's images are built together, from one commit",
+      "matchPackageNames": ["ghcr.io/patrickh298/ip-valet-*"],
+      "groupName": "ip-valet images"
+    },
+    {
+      "description": "Traefik on Panda and Nexus: one pull request",
+      "matchPackageNames": ["traefik"],
+      "matchFileNames": ["stacks/traefik-internal/**"],
+      "groupName": "Traefik (internal)"
+    },
+    {
       "description": "CI-only tooling and the test images cannot affect the hosts: one grouped pull request",
-      "matchFileNames": [".github/workflows/**", "ci/**", "tests/**"],
+      "matchFileNames": [".github/workflows/**", "ci/**", "tests/**", "stacks/*/ci/**", "stacks/traefik-internal/examples/**", "stacks/traefik-crowdsec/examples/**"],
       "groupName": "CI tooling"
+    },
+    {
+      "description": "CI tooling merges itself once the required check passes, majors excepted",
+      "matchFileNames": [".github/workflows/**", "ci/**", "tests/**", "stacks/*/ci/**", "stacks/traefik-internal/examples/**", "stacks/traefik-crowdsec/examples/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "automerge": true
     }
   ]
 }

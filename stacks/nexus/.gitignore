@@ -1,0 +1,15 @@
+# Per-host files, which infra-ansible writes or places on every deployment
+# (README.md, "How Nexus runs these stacks"). Never committed: .env holds the
+# host's settings, and secrets/ and bytedav's htpasswd link to the vault's
+# files.
+.env
+/*/secrets/*
+!/*/secrets/README.md
+/bytedav/htpasswd
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

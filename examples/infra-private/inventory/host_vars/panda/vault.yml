@@ -6,9 +6,9 @@ vault_borg_passphrase: replace-me
 vault_borg_ssh_key: replace-me
 # Panda's own Cloudflare token, for its internal Traefik's certificate:
 # Zone / Zone / Read and Zone / DNS / Edit on holderhub.net
-# (traefik-internal's secrets/README.md).
+# (stacks/traefik-internal's secrets/README.md).
 vault_cloudflare_dns_token: replace-me
-# wol-relay's whole config.json, every token inline (panda-pub's
+# wol-relay's whole config.json, every token inline (stacks/panda's
 # wol-relay/secrets/README.md).
 vault_wol_relay_config: |
   {

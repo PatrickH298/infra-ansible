@@ -6,10 +6,9 @@
 
 stacks:
   - name: ingress
-    repo: https://github.com/PatrickH298/traefik-crowdsec
-    ref: main
+    src: stacks/traefik-crowdsec
     wait_timeout: 600
-    # traefik-crowdsec's .env.example explains every setting.
+    # stacks/traefik-crowdsec's .env.example explains every setting.
     env: |
       # The wildcard certificate for holderhub.net and *.holderhub.net through
       # Cloudflare DNS-01, and compose.override.yaml last: the networks Traefik
@@ -24,7 +23,7 @@ stacks:
         stack: ip-valet
         src: ingress/compose.override.yaml
       # ip-valet's client CA certificate (public; its key never leaves your
-      # machine). ipvalet-personal-deployment's README, "Client certificates".
+      # machine). stacks/ip-valet's README, "Client certificates".
       - path: traefik/client-ca/ipvalet.pem
         src: files/bytebandit/ipvalet-client-ca.pem
       - path: secrets/cf_dns_api_token
@@ -43,10 +42,9 @@ stacks:
         content: "{{ vault_cloudflare_dns_token }}"
 
   - name: ip-valet
-    repo: https://github.com/PatrickH298/ipvalet-personal-deployment
-    ref: main
+    src: stacks/ip-valet
     wait_timeout: 600
-    # ipvalet-personal-deployment's README, "Secrets": one directory per
+    # stacks/ip-valet's README, "Secrets": one directory per
     # service, owned by the user it runs as. sso-web's rules are not here:
     # they live in /srv/ip-valet/config/sso-web/rules.conf on the data disk.
     host_dirs:

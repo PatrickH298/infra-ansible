@@ -1,0 +1,6 @@
+# CI only (ci/smoke-test.sh): a CI runner has none of Nexus's disks, its ZFS
+# device or an Intel GPU. Placed beside the stack's compose file and listed in
+# COMPOSE_FILE, as a host's own files would be.
+services:
+  beszel-agent:
+    devices: !reset []

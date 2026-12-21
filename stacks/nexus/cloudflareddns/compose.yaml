@@ -1,0 +1,49 @@
+# cloudflareddns: keeps nexus.holderhub.net's A and AAAA records at the home
+# connection's public addresses, through Cloudflare's API, every 5 minutes.
+#
+# The Cloudflare token comes from the vault: infra-ansible writes it to
+# /srv/secrets/cloudflareddns/api_key (root, mode 0400) and places
+# secrets/api_key here as a link to it. The image reads it through
+# API_KEY_FILE.
+#
+# Pinned to the digest Nexus ran when infra-ansible took over: the image has
+# no version tags, so the tag is latest and Renovate proposes each new digest
+# for review. DELETE_ON_STOP stays unset: the records outlive every stop.
+
+x-ddns: &ddns
+  image: oznu/cloudflare-ddns:latest@sha256:19bd73d8aea9641dc329ec18ae693b2b9c33ff7cdc007f368266ce584446f995
+  restart: unless-stopped
+  network_mode: host
+  secrets:
+    - api_key
+  healthcheck:
+    # The updates run from cron; at start the image checks the token, and
+    # exits if Cloudflare refuses it.
+    test: ["CMD", "pgrep", "crond"]
+    interval: 60s
+    timeout: 5s
+    retries: 3
+    start_period: 30s
+    start_interval: 2s
+
+services:
+  cloudflareddns:
+    <<: *ddns
+    environment:
+      - API_KEY_FILE=/run/secrets/api_key
+      - ZONE=holderhub.net
+      - SUBDOMAIN=nexus
+      - PROXIED=false
+
+  cloudflareddnsaaaa:
+    <<: *ddns
+    environment:
+      - API_KEY_FILE=/run/secrets/api_key
+      - ZONE=holderhub.net
+      - SUBDOMAIN=nexus
+      - PROXIED=false
+      - RRTYPE=AAAA
+
+secrets:
+  api_key:
+    file: ./secrets/api_key

@@ -13,7 +13,7 @@ America/New_York and by hand:
 | --- | --- | --- |
 | authentik, bytebandit | Lightsail VMs | Terraform in cloud-infra creates them; `playbooks/setup.yml` configures them from scratch; state on the data disk at `/srv` |
 | panda | Technitium DNS, public stacks | Nexus and Pi resolve through it |
-| nexus | nexus-pub's stacks (Vaultwarden, Immich, Home Assistant…) and the private stacks | Encrypted ZFS on root; never rebooted by Ansible |
+| nexus | the stacks in stacks/nexus (Vaultwarden, Immich, Home Assistant…) and the private stacks | Encrypted ZFS on root; never rebooted by Ansible |
 | pi | The control node | Manages itself with `ansible_connection: local`; encrypted root, never rebooted by Ansible |
 
 Related repositories:
@@ -21,8 +21,8 @@ Related repositories:
 - **infra-private**: a private GitHub repository. Holds the vault and Nexus's
   `private_stacks`; `examples/infra-private/` shows its layout.
 - **ssh-pubkeys**: login keys.
-- **The stack repositories**: one compose project each, or several in a
-  directory each (panda-pub, nexus-pub).
+- **The stacks** are in this repository, under `stacks/`: one directory per
+  group, each with its own README, CI scripts and workflow.
 
 ## Rules that protect the hosts
 
@@ -91,6 +91,8 @@ Related repositories:
 | `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
 | `bootstrap/first-login.sh` | First login on a host Ansible does not manage yet |
 | `tests/` | Unit tests, the end-to-end test (`run.sh`) and its inventory, the ZFS test (`zfs.sh`) |
+| `stacks/` | The compose stacks, one directory per group, each with its own AGENTS.md or README, CI scripts and workflow (stacks/README.md) |
+| `ci/changes.sh` | Which CI jobs a pull request's paths need; `ci.yml`'s `CI passed` is the one required check |
 | `docs/firewall.md` | Every connection the network must allow for these hosts |
 
 ## Conventions
@@ -115,35 +117,35 @@ Related repositories:
   (roles/<role>)" comment, where the format allows comments.
 - **Stacks:** each entry's keys are in `roles/stacks/README.md`. A new key
   needs `stack_errors` (in `roles/stacks/filter_plugins/stacks.py`) updated
-  too, or every run refuses the stack. A repository holds one stack at its
-  root (traefik-crowdsec, authentik-server, ipvalet-personal-deployment) or
-  several, one directory each, chosen with `path` (panda-pub, nexus-pub).
-  Pi fetches each repository and ref once, into the checkout
-  `stack_checkout` names.
+  too, or every run refuses the stack. Stacks live in `stacks/<group>/`
+  (stacks/README.md) and the inventory names each with `src`; Nexus's
+  private ones are in infra-private (`private_src`). `repo` is still there
+  for a stack from another repository: Pi fetches each repository and ref
+  once, into the checkout `stack_checkout` names.
 - **Service uids:** a stack whose container owns a secret, or whose image
   would run it as 1000 (many images' default user), runs as a uid and gid
   of its own, which no account and no other container uses on that host:
-  - 24180: Traefik (traefik-internal, on Panda and Nexus);
+  - 24180: Traefik (stacks/traefik-internal, on Panda and Nexus);
   - 24181: wol-relay (Panda);
   - 24182: Forgejo's runner (the runner, retired): not to be reused;
   - 24183: Syncthing, 24184: step-ca, 24185: suwayomi, 24186: Minecraft,
-    24187: the authentik proxy outpost (Nexus, nexus-pub);
+    24187: the authentik proxy outpost (Nexus, stacks/nexus);
   - 24188: a private stack on Nexus (infra-private names it);
   - 20728: Forgejo (Nexus, retired), which it ran as before infra-ansible:
     its dataset still holds files it owns, so not to be reused;
-  - 6952: Paperless (Nexus, nexus-pub), the same.
+  - 6952: Paperless (Nexus, stacks/nexus), the same.
 
   A new one takes the next number after 24188, and is listed here (a
   private stack's by number only). The stack's repository checks it
-  (`own_uid` in nexus-pub's and infra-private's `ci/check-compose.sh`).
+  (`own_uid` in stacks/nexus's and infra-private's `ci/check-compose.sh`).
   Uptime Kuma keeps 1000: its embedded MariaDB requires it. The media
   stacks in group 2000 share files and keep their ids.
 - **Nexus networking:** Docker's default bridge is `172.19.0.1/24`, its other
   networks come from `172.20.0.0/14` (`docker_daemon_extra` in
   `host_vars/nexus.yml`), and each network that needs static addresses gets
   its own /24 from `172.18.0.0/16`: 172.18.200.0 to 172.18.250.255 for
-  nexus-pub, the rest for the private stacks. Traefik's networks for
-  nexus-pub are `files/nexus/traefik/compose.override.yaml`; the private
+  stacks/nexus, the rest for the private stacks. Traefik's networks for
+  stacks/nexus are `files/nexus/traefik/compose.override.yaml`; the private
   stacks' are in infra-private, so this repository never names them.
 - **Nexus datasets:**
   - each stack's state lives on its own datasets under
@@ -183,7 +185,7 @@ before pushing, with the tools from `ci/requirements.txt` and the collections
 from `requirements.yml` installed:
 
 ```bash
-yamllint --strict . && ansible-lint && shellcheck bootstrap/*.sh tests/*.sh roles/*/files/*
+yamllint --strict . && ansible-lint && shellcheck bootstrap/*.sh tests/*.sh roles/*/files/* ci/*.sh stacks/*/ci/*.sh
 ```
 
 ```bash

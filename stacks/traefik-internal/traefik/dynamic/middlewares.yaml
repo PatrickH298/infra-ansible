@@ -1,0 +1,96 @@
+# Shared middlewares, the same on every host. Traefik renders every file in
+# this directory as a Go template before parsing it, comments included, so
+# never write template braces here.
+#
+# Names are the ones the hand-built stacks used: applications refer to them
+# as <name>@file.
+http:
+  middlewares:
+    # Applied by the websecure and mtls entry points to every router; no router
+    # can skip it. Removes the request headers a client could use to lie to an
+    # application about who or where it is.
+    strip-client-headers:
+      headers:
+        # Traefik replaces X-Forwarded-For/-Host/-Port/-Proto/-Server and
+        # X-Real-Ip, and drops the rest of its own X-Forwarded-* set, but
+        # passes every other header through. These are the ones applications
+        # and IP-detection libraries believe for the client's address or
+        # scheme, often before X-Forwarded-For. Nothing in front of Traefik
+        # sets them legitimately.
+        customRequestHeaders:
+          Forwarded: ""
+          Forwarded-For: ""
+          X-Forwarded: ""
+          X-Original-Forwarded-For: ""
+          X-Client-IP: ""
+          X-Cluster-Client-IP: ""
+          True-Client-IP: ""
+          CF-Connecting-IP: ""
+          CF-Connecting-IPv6: ""
+          Fastly-Client-IP: ""
+          X-Forwarded-Ssl: ""
+          X-Url-Scheme: ""
+          Front-End-Https: ""
+          # Some backends route on these instead of the request path.
+          X-Original-URL: ""
+          X-Rewrite-URL: ""
+          # Only client-cert-info, after a verified handshake, may set these.
+          X-Forwarded-Tls-Client-Cert: ""
+          X-Forwarded-Tls-Client-Cert-Info: ""
+
+    # Applied by the websecure and mtls entry points to every router, as on the
+    # hand-built stacks. Its values replace an application's own for these
+    # headers, so an application that sets stricter ones (X-Frame-Options:
+    # DENY) gets these instead.
+    secure-headers:
+      headers:
+        contentTypeNosniff: true
+        customFrameOptionsValue: SAMEORIGIN
+        referrerPolicy: strict-origin-when-cross-origin
+        permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=()"
+        forceSTSHeader: true
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        customResponseHeaders:
+          Server: ""
+          X-Powered-By: ""
+
+    # The client certificate's details for the application, from a verified
+    # handshake: the mtls entry point applies it after strip-client-headers.
+    client-cert-info:
+      passTLSClientCert:
+        info:
+          subject:
+            commonName: true
+          sans: true
+          serialNumber: true
+
+    # --- opt in, per router -------------------------------------------------------
+    # traefik.http.routers.<name>.middlewares=<name>@file
+
+    # Per client address.
+    rate-limit:
+      rateLimit:
+        average: 50
+        period: 1s
+        burst: 100
+
+    public-chain:
+      chain:
+        middlewares:
+          - rate-limit
+          - secure-headers
+
+    # --- kept for routers that still name them --------------------------------------
+    # Port 80 redirects on its own (the web entry point, compose.yaml), and
+    # strip-client-headers removes the client-certificate headers.
+    https-redirect:
+      redirectScheme:
+        scheme: https
+        permanent: true
+    strip-client-cert-headers:
+      headers:
+        customRequestHeaders:
+          X-Forwarded-Tls-Client-Cert: ""
+          X-Forwarded-Tls-Client-Cert-Info: ""

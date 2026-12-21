@@ -3,6 +3,8 @@ profile: production
 exclude_paths:
   - .github/
   - examples/
+  # Compose stacks, not Ansible: yamllint and each group's CI check them.
+  - stacks/
 skip_list:
   # stacks, private_stacks and maintenance_reboot are inventory settings
   # several roles and playbooks read, so they are not prefixed with one

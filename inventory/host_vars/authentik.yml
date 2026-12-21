@@ -5,10 +5,9 @@
 
 stacks:
   - name: ingress
-    repo: https://github.com/PatrickH298/traefik-crowdsec
-    ref: main
+    src: stacks/traefik-crowdsec
     wait_timeout: 600
-    # traefik-crowdsec's .env.example explains every setting.
+    # stacks/traefik-crowdsec's .env.example explains every setting.
     env: |
       # The wildcard certificate for holderhub.net and *.holderhub.net through
       # Cloudflare DNS-01.
@@ -31,12 +30,11 @@ stacks:
         content: "{{ vault_cloudflare_dns_token }}"
 
   - name: authentik
-    repo: https://github.com/PatrickH298/authentik-server
-    ref: main
+    src: stacks/authentik
     # The first start applies every migration.
     wait_timeout: 900
     secrets:
-      # authentik-server's README, "Secrets". POSTGRES_PASSWORD must keep
+      # stacks/authentik's README, "Secrets". POSTGRES_PASSWORD must keep
       # matching the database, and AUTHENTIK_SECRET_KEY signs sessions.
       - path: /srv/secrets/authentik.env
         mode: "0600"

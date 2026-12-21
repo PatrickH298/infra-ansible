@@ -1,20 +1,20 @@
-# Nexus's networks for its internal Traefik (traefik-internal), for
-# nexus-pub's applications: one per application, shared by Traefik and that
-# application alone. Placed beside traefik-internal's compose.yaml as
+# Nexus's networks for its internal Traefik (stacks/traefik-internal), for
+# stacks/nexus's applications: one per application, shared by Traefik and that
+# application alone. Placed beside stacks/traefik-internal's compose.yaml as
 # compose.override.yaml (inventory/host_vars/nexus.yml); the private stacks'
 # networks are compose.private.yaml, from infra-private, listed after it in
-# COMPOSE_FILE. traefik-internal's compose.override.example.yaml explains each
+# COMPOSE_FILE. stacks/traefik-internal's compose.override.example.yaml explains each
 # setting.
 #
 # Traefik's stack creates these networks; each application declares its own
 # external, by the name given here, and names it in traefik.docker.network.
 # Never change a key once deployed, nor a network's settings while its
 # application runs: Compose would try to recreate the network, fail, and leave
-# Traefik down (traefik-internal's docs/deploying.md).
+# Traefik down (stacks/traefik-internal's docs/deploying.md).
 #
 # None has a route out: each application reaches the internet through its own
 # project's network. Fixed subnets come from 172.18.200.0 to 172.18.250.255,
-# reserved for nexus-pub (Docker hands out 172.20.0.0/14 on Nexus): Traefik
+# reserved for stacks/nexus (Docker hands out 172.20.0.0/14 on Nexus): Traefik
 # at .2, everyone else in the upper half.
 
 services:

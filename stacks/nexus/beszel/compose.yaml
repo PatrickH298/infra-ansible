@@ -1,0 +1,122 @@
+# beszel: the Beszel hub at beszel.holderhub.net, and its agent on Nexus itself,
+# which reports the host, its disks (S.M.A.R.T.), ZFS and containers. The two
+# talk over a Unix socket in a shared volume. The hub sends alerts to Gotify
+# over alert-apps, which the alert stack creates.
+
+services:
+  beszel:
+    image: henrygd/beszel:0.21.2@sha256:b0be90bd4aee2993fde763032a5098ce4386fba43cfe5031ec017b8d9e8c97a2
+    restart: unless-stopped
+    environment:
+      APP_URL: https://beszel.holderhub.net
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.beszel.loadbalancer.server.port=8090
+      - traefik.docker.network=traefik-beszel
+
+      - traefik.http.routers.beszel.rule=Host(`beszel.holderhub.net`)
+      - traefik.http.routers.beszel.service=beszel
+      - traefik.http.routers.beszel.middlewares=personalallowlist@file
+      - traefik.http.routers.beszel.entrypoints=websecure
+
+      - traefik.http.routers.beszel-mtls.rule=Host(`beszel.holderhub.net`)
+      - traefik.http.routers.beszel-mtls.entrypoints=mtls
+      # - traefik.http.routers.beszel-mtls.middlewares=authentik@file
+      - traefik.http.routers.beszel-mtls.service=beszel
+    networks:
+      - traefik-beszel
+      - alert-apps
+    volumes:
+      - beszel-data:/beszel_data
+      - beszel-socket:/beszel_socket
+    healthcheck:
+      test: ["CMD", "/beszel", "health", "--url", "http://localhost:8090"]
+      interval: 120s
+      timeout: 5s
+      start_period: 10s
+      start_interval: 2s
+
+  beszel-agent:
+    image: henrygd/beszel-agent-intel:0.21.2@sha256:4a08d383f2a61cde577f5769e258bb729a6fdd6e5e777bc866f1d3037443c85c
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    cap_add:
+      - SYS_RAWIO # required for S.M.A.R.T. data
+      - SYS_ADMIN # required for NVMe S.M.A.R.T. data
+    environment:
+      LISTEN: /beszel_socket/beszel.sock
+      # The hub's public key: only the hub may read this agent.
+      KEY: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILIWxO1CrIsFmfjGHiZivz3Bnm/9mcP7ceSIYHoicksC'
+    healthcheck:
+      test: ["CMD", "/agent", "health"]
+      interval: 60s
+      timeout: 5s
+      start_period: 10s
+      start_interval: 2s
+    devices:
+      - /dev/zfs:/dev/zfs
+      - /dev/dri:/dev/dri
+      - /dev/sda:/dev/sda
+      - /dev/sdb:/dev/sdb
+      - /dev/sdc:/dev/sdc
+      - /dev/sdd:/dev/sdd
+      - /dev/sde:/dev/sde
+      - /dev/sdf:/dev/sdf
+      - /dev/sdg:/dev/sdg
+      - /dev/sdh:/dev/sdh
+      - /dev/sdi:/dev/sdi
+      - /dev/sdj:/dev/sdj
+      - /dev/nvme0:/dev/nvme0
+      - /dev/nvme1:/dev/nvme1
+    volumes:
+      - beszel-agent-data:/var/lib/beszel-agent
+      - beszel-socket:/beszel_socket
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
+      # Disks to report, by a directory on each. The long syntax never
+      # creates a missing path: if bb-media is not mounted, the agent does not
+      # start, instead of reporting the wrong disk.
+      - type: bind
+        source: /mnt/hddpool/encrypted-parent/bb-media/.beszel
+        target: /extra-filesystems/hdd__HDD Pool
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/scratch/.beszel
+        target: /extra-filesystems/scratch__Scratch Drive
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/beszel.
+  beszel-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/beszel/data
+  beszel-agent-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/beszel/agent-data
+  beszel-socket:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/beszel/socket
+
+networks:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-beszel:
+    external: true
+    name: traefik-beszel
+  # The alert stack creates it.
+  alert-apps:
+    external: true
+    name: alert-apps

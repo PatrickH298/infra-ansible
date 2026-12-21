@@ -1,0 +1,54 @@
+# librespeed: LibreSpeed, the LAN speed test at speed.holderhub.net.
+#
+# Pinned to the digest Nexus ran when infra-ansible took over: no version tag
+# points at it any more, so the tag is latest and Renovate proposes each new
+# digest for review.
+
+services:
+  librespeed:
+    image: lscr.io/linuxserver/librespeed:latest@sha256:1091b6a15fe7972bbd83ceee2dcc989e5111243226cb3c8cc606a796ca058080
+    restart: unless-stopped
+    environment:
+      - PUID=6128
+      - PGID=6128
+      - TZ=America/New_York
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:80/backend/empty.php"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.libre.loadbalancer.server.port=80
+      - traefik.docker.network=traefik-librespeed
+
+      - traefik.http.routers.libre.rule=Host(`speed.holderhub.net`)
+      - traefik.http.routers.libre.service=libre
+      - traefik.http.routers.libre.entrypoints=websecure
+
+      - traefik.http.routers.libre-mtls.rule=Host(`speed.holderhub.net`)
+      - traefik.http.routers.libre-mtls.entrypoints=mtls
+      - traefik.http.routers.libre-mtls.service=libre
+    networks:
+      # Its way out, as before the move.
+      default: {}
+      traefik-librespeed: {}
+    volumes:
+      - librespeed-config:/config
+
+volumes:
+  # On the stack's own dataset, nvmepool/encrypted-parent/docker-volumes/librespeed.
+  librespeed-config:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/librespeed/config
+
+networks:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-librespeed:
+    external: true
+    name: traefik-librespeed

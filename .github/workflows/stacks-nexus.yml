@@ -1,0 +1,80 @@
+name: "Stacks: nexus"
+
+# Nexus's stacks (stacks/nexus). Called by ci.yml when they change; their
+# README.md explains the checks.
+on:
+  workflow_call:
+
+permissions: {}
+
+defaults:
+  run:
+    working-directory: stacks/nexus
+
+jobs:
+  compose:
+    name: Compose config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run ci/check-compose.sh
+        run: ci/check-compose.sh
+
+  # One job per stack, side by side: each pulls only its own images.
+  # authentik-proxy-outpost, cloudflareddns and ipvalet are left out: they
+  # need authentik, Cloudflare or ip-valet's API (ci/smoke-test.sh).
+  smoke:
+    name: Smoke test (${{ matrix.stack }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read # authenticated pulls from GHCR (below)
+    strategy:
+      fail-fast: false
+      matrix:
+        stack:
+          - alert
+          - baikal
+          - beszel
+          - bytedav
+          - ha
+          - immich
+          - komga
+          - librespeed
+          - minecraft
+          - paperless
+          - step-ca
+          - suwayomi
+          - syncthing
+          - uptime-kuma
+          - vaultwarden
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # GHCR refuses anonymous pulls of popular images (Immich's) from the
+      # addresses runners share ("toomanyrequests"); signed in with the job's
+      # own read-only token, the pulls go through. As root: the smoke test runs
+      # Compose as root, as Ansible does on Nexus.
+      - name: Sign in to GHCR
+        run: echo "$TOKEN" | sudo docker login ghcr.io --username "$ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+
+      - name: Run ci/smoke-test.sh
+        run: ci/smoke-test.sh "$STACK"
+        env:
+          STACK: ${{ matrix.stack }}
+
+      - name: Sign out of GHCR
+        if: always()
+        run: sudo docker logout ghcr.io

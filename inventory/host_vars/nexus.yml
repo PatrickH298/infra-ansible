@@ -1,11 +1,11 @@
-# Nexus: the internal Traefik, nexus-pub's public stacks, and the private
+# Nexus: the internal Traefik, stacks/nexus's public stacks, and the private
 # stacks (private_stacks in infra-private, which start after these). Debian 13
 # on bare metal, encrypted ZFS on root.
 #
 # Each stack keeps the Compose project name it ran under by hand, and binds
 # its named volumes into its own datasets (listed as they are named on
 # Nexus: Ansible creates a missing one and never changes one that exists).
-# roles/stacks/README.md explains every key; nexus-pub's README.md explains
+# roles/stacks/README.md explains every key; stacks/nexus's README.md explains
 # its stacks and their vault entries.
 #
 # Order: Traefik creates every traefik-<app> network; the authentik outpost
@@ -13,10 +13,9 @@
 # and uptime-kuma join.
 stacks:
   - name: traefik
-    repo: https://github.com/PatrickH298/traefik-internal
-    ref: main
+    src: stacks/traefik-internal
     wait_timeout: 300
-    # traefik-internal's .env.example explains every setting.
+    # stacks/traefik-internal's .env.example explains every setting.
     env: |
       COMPOSE_FILE=compose.yaml:overlays/mtls-entrypoint.yaml:overlays/dashboard.yaml:overlays/bind-volumes.yaml:compose.override.yaml:compose.private.yaml
       ACME_DNS_DOMAIN=holderhub.net
@@ -26,11 +25,11 @@ stacks:
       MTLS_ENTRYPOINT_CA=holderhub
       DASHBOARD_HOST=traefik.holderhub.net
       DASHBOARD_MIDDLEWARES=personalallowlist@file,authentik@file
-      # nexus-pub's authentik-proxy-outpost, by its network alias.
+      # stacks/nexus's authentik-proxy-outpost, by its network alias.
       AUTHENTIK_OUTPOST_URL=http://authentik-proxy-outpost:9000
     files:
       # The networks Traefik shares with each application, in two files:
-      # nexus-pub's applications here, the private stacks' in infra-private.
+      # stacks/nexus's applications here, the private stacks' in infra-private.
       - path: compose.override.yaml
         src: files/nexus/traefik/compose.override.yaml
       - path: compose.private.yaml
@@ -44,7 +43,7 @@ stacks:
       - name: nvmepool/encrypted-parent/docker-volumes/traefik
         dirs:
           # The ACME volume's directory, owned as volume-init leaves it
-          # (traefik-internal's overlays/bind-volumes.yaml says why).
+          # (stacks/traefik-internal's overlays/bind-volumes.yaml says why).
           - path: acme
             owner: "24180"
             group: "24180"
@@ -56,7 +55,7 @@ stacks:
         mode: "0700"
     secrets:
       # Cloudflare token for Nexus's Traefik only: Zone / Zone / Read and
-      # Zone / DNS / Edit on holderhub.net (traefik-internal's
+      # Zone / DNS / Edit on holderhub.net (stacks/traefik-internal's
       # secrets/README.md).
       - path: /srv/secrets/traefik/cf_dns_api_token
         owner: 24180
@@ -64,9 +63,7 @@ stacks:
         content: "{{ vault_cloudflare_dns_token }}"
 
   - name: authentik-proxy-outpost
-    repo: &nexus_pub https://github.com/PatrickH298/nexus-pub
-    ref: main
-    path: authentik-proxy-outpost
+    src: stacks/nexus/authentik-proxy-outpost
     secrets:
       - path: /srv/secrets/authentik-proxy-outpost.env
         mode: "0600"
@@ -74,9 +71,7 @@ stacks:
           AUTHENTIK_TOKEN={{ vault_authentik_outpost_token }}
 
   - name: alert
-    repo: *nexus_pub
-    ref: main
-    path: alert
+    src: stacks/nexus/alert
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/alert
         dirs:
@@ -85,26 +80,20 @@ stacks:
             group: "5945"
 
   - name: vaultwarden
-    repo: *nexus_pub
-    ref: main
-    path: vaultwarden
+    src: stacks/nexus/vaultwarden
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/vaultwarden
         dirs: [data]
 
   - name: ha
-    repo: *nexus_pub
-    ref: main
-    path: ha
+    src: stacks/nexus/ha
     wait_timeout: 600
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/ha
         dirs: [data]
 
   - name: immich
-    repo: *nexus_pub
-    ref: main
-    path: immich
+    src: stacks/nexus/immich
     # A new version's first start migrates the database.
     wait_timeout: 900
     datasets:
@@ -128,9 +117,7 @@ stacks:
           POSTGRES_PASSWORD={{ vault_immich_db_password }}
 
   - name: paperless
-    repo: *nexus_pub
-    ref: main
-    path: paperless
+    src: stacks/nexus/paperless
     wait_timeout: 900
     datasets:
       # The documents (media) too, moved by hand from
@@ -141,7 +128,7 @@ stacks:
           - redis
           - postgress
           # Its data and documents, owned by its own uid: it runs
-          # rootless as 6952 (nexus-pub's compose file).
+          # rootless as 6952 (stacks/nexus's compose file).
           - path: data
             owner: "6952"
             group: "6952"
@@ -163,17 +150,13 @@ stacks:
           POSTGRES_PASSWORD={{ vault_paperless_db_password }}
 
   - name: baikal
-    repo: *nexus_pub
-    ref: main
-    path: baikal
+    src: stacks/nexus/baikal
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/baikal
         dirs: [data, config]
 
   - name: bytedav
-    repo: *nexus_pub
-    ref: main
-    path: bytedav
+    src: stacks/nexus/bytedav
     shared_datasets:
       - name: hddpool/encrypted-parent/bb-media
     files:
@@ -190,9 +173,7 @@ stacks:
         content: "{{ vault_bytedav_htpasswd }}"
 
   - name: komga
-    repo: *nexus_pub
-    ref: main
-    path: komga
+    src: stacks/nexus/komga
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/komga
         dirs:
@@ -208,14 +189,12 @@ stacks:
         dirs: [media/manga, media/books]
 
   - name: suwayomi
-    repo: *nexus_pub
-    ref: main
-    path: suwayomi
+    src: stacks/nexus/suwayomi
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/suwayomi
         dirs:
           # Its database, settings and extensions, owned by its own uid
-          # (nexus-pub's compose file).
+          # (stacks/nexus's compose file).
           - path: data
             owner: "24185"
             group: "24185"
@@ -227,14 +206,12 @@ stacks:
             group: "24185"
 
   - name: syncthing
-    repo: *nexus_pub
-    ref: main
-    path: syncthing
+    src: stacks/nexus/syncthing
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/syncthing
         dirs:
           # Syncthing's configuration, keys and database, owned by its own uid
-          # (PUID and PGID in nexus-pub's compose file).
+          # (PUID and PGID in stacks/nexus's compose file).
           - path: config
             owner: "24183"
             group: "24183"
@@ -255,25 +232,19 @@ stacks:
       - name: hddpool/bitwarden-backups
 
   - name: librespeed
-    repo: *nexus_pub
-    ref: main
-    path: librespeed
+    src: stacks/nexus/librespeed
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/librespeed
         dirs: [config]
 
   - name: uptime-kuma
-    repo: *nexus_pub
-    ref: main
-    path: uptime-kuma
+    src: stacks/nexus/uptime-kuma
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/uptime-kuma
         dirs: [data]
 
   - name: beszel
-    repo: *nexus_pub
-    ref: main
-    path: beszel
+    src: stacks/nexus/beszel
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/beszel
         dirs: [data, agent-data, socket]
@@ -288,9 +259,7 @@ stacks:
         mode: "0755"
 
   - name: step-ca
-    repo: *nexus_pub
-    ref: main
-    path: step-ca
+    src: stacks/nexus/step-ca
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/step-ca
         dirs:
@@ -300,9 +269,7 @@ stacks:
             group: "24184"
 
   - name: ipvalet
-    repo: *nexus_pub
-    ref: main
-    path: ipvalet
+    src: stacks/nexus/ipvalet
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/ipvalet
         dirs: [dashboard-data, dashboard-certs, unifi-data, unifi-certs]
@@ -345,9 +312,7 @@ stacks:
           IPVALET_DASHBOARD_OIDC_ALLOWED_GROUPS='{{ vault_ipvalet_dashboard_oidc_allowed_groups }}'
 
   - name: cloudflareddns
-    repo: *nexus_pub
-    ref: main
-    path: cloudflareddns
+    src: stacks/nexus/cloudflareddns
     files:
       - path: secrets/api_key
         link: /srv/secrets/cloudflareddns/api_key
@@ -361,16 +326,14 @@ stacks:
         content: "{{ vault_cloudflare_ddns_token }}"
 
   - name: minecraft
-    repo: *nexus_pub
-    ref: main
-    path: minecraft
+    src: stacks/nexus/minecraft
     # The first start of a new modpack version downloads it.
     wait_timeout: 900
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/minecraft
         dirs:
           # The world and settings, owned by the server's own uid (UID and
-          # GID in nexus-pub's compose file; the image chowns /data too).
+          # GID in stacks/nexus's compose file; the image chowns /data too).
           - path: data
             owner: "24186"
             group: "24186"

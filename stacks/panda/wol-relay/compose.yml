@@ -1,0 +1,40 @@
+# wol-relay (PatrickH298/wol-relay): sends a Wake-on-LAN magic packet on one
+# of Panda's VLANs when a requester with a token asks over HTTP, port 8098.
+#
+# Deployed by infra-ansible as stack `wol-relay` on Panda. Its configuration
+# (targets, requesters and their tokens) is private: infra-ansible writes it
+# from the vault to /srv/secrets/wol-relay/config.json, owned by 24181 with
+# mode 0400, and places secrets/config.json here as a link to it. Its entry is
+# in infra-ansible's inventory/host_vars/panda.yml; README.md explains it.
+
+services:
+  wol-relay:
+    image: ghcr.io/patrickh298/wol-relay:1.1.0@sha256:cc30860c9bac6c2915de0a5befe7e3048036505d8eee0afedc910a67999571b9
+    restart: unless-stopped
+
+    # Required: the packet must leave through Panda's own VLAN interfaces,
+    # from one of Panda's addresses (each target's source_address). On a
+    # bridge network the broadcast never leaves the Docker bridge.
+    network_mode: host
+
+    # A uid and gid of its own, used by nothing else on Panda: it alone can
+    # read the tokens. The inventory owns the config file with it: change
+    # them together.
+    user: "24181:24181"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+    # The relay, and the image's health check (a second process that never
+    # sees the relay's arguments), find the config here.
+    environment:
+      WOL_RELAY_CONFIG: /run/secrets/config.json
+    secrets:
+      - source: config
+        target: config.json
+
+# Read once at start: a sync recreates the container when infra-ansible
+# writes a new config.
+secrets:
+  config:
+    file: ./secrets/config.json

@@ -1,0 +1,8 @@
+# CI only (ci/smoke-test.sh): an empty volume, so the image creates a
+# throwaway CA on its first start, named as the real one so the health check's
+# name matches.
+services:
+  step-ca:
+    environment:
+      DOCKER_STEPCA_INIT_NAME: nexus-pub CI
+      DOCKER_STEPCA_INIT_DNS_NAMES: step.holderhub.net,localhost

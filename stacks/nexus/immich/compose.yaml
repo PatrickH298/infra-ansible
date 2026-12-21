@@ -1,0 +1,159 @@
+# immich: Immich at immich.holderhub.net. The server, machine learning, Valkey
+# and Postgres; hardware acceleration from hwaccel.*.yml beside this file
+# (Immich's own files: Quick Sync for transcoding, OpenVINO for inference).
+#
+# State: the database and the model cache on the stack's dataset,
+# nvmepool/encrypted-parent/docker-volumes/immich; the library on its own
+# dataset with an off-site copy, hddpool/encrypted-parent/group-replicated/immich.
+# The server's cache is on the scratch disk, /mnt/scratch/immich/cache: it
+# holds only what Immich downloads again, so it needs no snapshot or backup.
+# If the scratch disk is not mounted, the stack stays down.
+#
+# The database password comes from the vault: /srv/secrets/immich.env, with
+# DB_PASSWORD and POSTGRES_PASSWORD, written by infra-ansible. It must keep
+# matching the database.
+#
+# The server and machine learning images move together: one version, one
+# pull request. Machine learning runs the -openvino image: OpenVINO on the
+# Intel GPU needs both that image and hwaccel.ml.yml's openvino service.
+# The database image is Immich's own build of Postgres 19; its major version
+# only changes with Immich's instructions. A major upgrade runs once, in
+# place, from that image's -upgrade variant: the cluster moved from the
+# volume's root (Postgres 14) to postgress/19, and the old one is kept in
+# postgress/14.bak until deleted by hand.
+
+services:
+  immich-server:
+    image: ghcr.io/immich-app/immich-server:v4.0.0@sha256:88829492f94adbfd74200408039fb0be870ebeff1c374976a55a8bfdc7f90ed0
+    extends:
+      file: hwaccel.transcoding.yml
+      service: quicksync
+    restart: unless-stopped
+    environment:
+      - TZ=America/New_York
+    env_file:
+      - path: /srv/secrets/immich.env
+        required: true
+    depends_on:
+      redis:
+        condition: service_healthy
+      database:
+        condition: service_healthy
+    # Health: the image's own check (immich-healthcheck).
+    healthcheck:
+      disable: false
+      start_period: 300s
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.immich.loadbalancer.server.port=2283
+      - traefik.docker.network=traefik-immich
+
+      - traefik.http.routers.immich.rule=Host(`immich.holderhub.net`)
+      - traefik.http.routers.immich.service=immich
+      - traefik.http.routers.immich.middlewares=personalallowlist@file
+      - traefik.http.routers.immich.entrypoints=websecure
+
+      - traefik.http.routers.immich-mtls.rule=Host(`immich.holderhub.net`)
+      - traefik.http.routers.immich-mtls.entrypoints=mtls
+      - traefik.http.routers.immich-mtls.service=immich
+    networks:
+      - traefik-immich
+      - immich
+    volumes:
+      - immich-data:/data
+      # Downloaded data, such as reverse geocoding; fetched again if lost.
+      # The long syntax never creates a missing path: with the scratch disk
+      # unmounted, the server does not start rather than fill the root disk.
+      - type: bind
+        source: /mnt/scratch/immich/cache
+        target: /cache
+        bind:
+          create_host_path: false
+      - /etc/localtime:/etc/localtime:ro
+
+  immich-machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:v4.0.0-openvino@sha256:14709dda5c57c34d3537eb21c21d4741e22835c5d385d131094097dc4307d75c
+    extends:
+      file: hwaccel.ml.yml
+      service: openvino
+    restart: unless-stopped
+    environment:
+      - TZ=America/New_York
+      # The newer model exports from Immich v4, named rather than left to
+      # the default. Changing it downloads the models again into the cache.
+      - MACHINE_LEARNING_MODEL_REVISION=v2
+    # Health: the image's own check (healthcheck.py).
+    healthcheck:
+      disable: false
+    networks:
+      - immich
+    volumes:
+      - model-cache:/cache
+
+  redis:
+    image: docker.io/valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+    restart: unless-stopped
+    healthcheck:
+      test: redis-cli ping || exit 1
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    networks:
+      - immich
+
+  database:
+    # The digest Immich v4.0.0's compose file names. This image never upgrades
+    # a cluster: a new major version takes its -upgrade variant first.
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:863f1c5e9c787db7f8f3e3317eec2207d64d56e4798ef66b5cc7462f11e5cef4
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: immich
+      POSTGRES_INITDB_ARGS: '--data-checksums'
+    env_file:
+      - path: /srv/secrets/immich.env
+        required: true
+    # Health: the image's own check (healthcheck.sh).
+    shm_size: 128mb
+    networks:
+      - immich
+    volumes:
+      # Still the pre-18 mount point, as Immich's compose file has it: the
+      # image keeps Postgres 18 and later in a folder named for the major
+      # version inside it (data/19).
+      - immich-postgress:/var/lib/postgresql/data
+      # The image's VOLUME, /var/lib/postgresql, holds nothing but the mount
+      # above: a tmpfs rather than a new, empty anonymous volume each start.
+      - type: tmpfs
+        target: /var/lib/postgresql
+
+volumes:
+  immich-postgress:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/immich/postgress
+  model-cache:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nvmepool/encrypted-parent/docker-volumes/immich/cache
+  # The library: the whole group-replicated/immich dataset.
+  immich-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/hddpool/encrypted-parent/group-replicated/immich
+
+networks:
+  # Shared with Traefik alone; Traefik's stack creates it.
+  traefik-immich:
+    external: true
+    name: traefik-immich
+  # The stack's own: its way out, and the services among themselves.
+  immich:

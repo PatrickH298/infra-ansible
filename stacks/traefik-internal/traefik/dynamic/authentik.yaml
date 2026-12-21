@@ -1,0 +1,44 @@
+# Forward authentication through an authentik proxy outpost on this host:
+# the middleware authentik@file, defined when AUTHENTIK_OUTPOST_URL is set in
+# .env (for example http://authentik-proxy-outpost:9000). The outpost must be
+# on a network it shares with Traefik (compose.override.yaml).
+#
+# A router opts in with
+#   traefik.http.routers.<name>.middlewares=authentik@file
+# (after an allowlist, if it has one). Each protected host also needs a
+# router sending /outpost.goauthentik.io/ to the outpost, for the sign-in
+# callback; authentik's documentation shows the labels.
+#
+# This file is a Go template, rendered by Traefik with the container's
+# environment. Template syntax is evaluated inside comments too, so comments
+# here must not contain template braces. Without a well-formed URL (scheme,
+# host and optional port, nothing else) it renders to nothing, and routers
+# naming authentik@file fail on their own.
+{{- $url := env "INGRESS_AUTHENTIK_OUTPOST_URL" | trim | trimSuffix "/" }}
+{{- if regexMatch "^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$" $url }}
+http:
+  middlewares:
+    authentik:
+      forwardAuth:
+        address: "{{ $url }}/outpost.goauthentik.io/auth/traefik"
+        # Passes the X-Forwarded-* headers Traefik set (never the client's:
+        # no entry point trusts forwarded headers) on to the outpost.
+        trustForwardHeader: true
+        maxResponseBodySize: 65536
+        # Copied from the outpost's answer onto the request, replacing any the
+        # client sent.
+        authResponseHeaders:
+          - X-authentik-username
+          - X-authentik-groups
+          - X-authentik-entitlements
+          - X-authentik-email
+          - X-authentik-name
+          - X-authentik-uid
+          - X-authentik-jwt
+          - X-authentik-meta-jwks
+          - X-authentik-meta-outpost
+          - X-authentik-meta-provider
+          - X-authentik-meta-app
+          - X-authentik-meta-version
+          - Authorization
+{{- end }}

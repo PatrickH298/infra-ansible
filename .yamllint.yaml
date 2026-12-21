@@ -1,5 +1,21 @@
 extends: default
 
+# Files that are not YAML until rendered, or are kept byte for byte as their
+# upstream publishes them.
+ignore: |
+  # authentik's own compose file.
+  stacks/authentik/upstream/
+  # Immich's own files, kept as Immich ships them so updates are a copy.
+  stacks/nexus/immich/hwaccel.ml.yml
+  stacks/nexus/immich/hwaccel.transcoding.yml
+  # Go templates rendered by Traefik; the smoke tests exercise them.
+  stacks/traefik-crowdsec/traefik/dynamic/mtls.yaml
+  stacks/traefik-internal/traefik/dynamic/authentik.yaml
+  stacks/traefik-internal/traefik/dynamic/dashboard.yaml
+  stacks/traefik-internal/traefik/dynamic/mtls.yaml
+  # Vendored from the CrowdSec hub (SHA256SUMS there).
+  stacks/traefik-crowdsec/crowdsec/authentik/
+
 rules:
   document-start: disable
   line-length:
