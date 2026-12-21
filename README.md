@@ -254,9 +254,10 @@ expect them (each stack's `secrets`), with the owners and modes the stack
 READMEs give, in `no_log` tasks. [examples/infra-private](examples/infra-private/README.md)
 lists every vault variable.
 
-Two things cannot be in the vault, because Pi needs them to open it: the vault
-key and Pi's GitHub token (`~/.git-credentials`). They live on Pi only.
-Pi's Borg backup holds them, and they need an offline copy too.
+The vault key cannot be in the vault, because Pi needs it to open it. It
+lives on Pi only: Pi's Borg backup holds it, and it needs an offline copy
+too. Pi reads infra-private from GitHub with its SSH key, a read-only deploy
+key there; a lost key is replaced, not restored, so it needs no copy.
 
 ## Nexus storage
 
@@ -419,9 +420,8 @@ roles/control keeps infra-run, its timer and its notification settings. Layout, 
 | Path | What | Where it comes from |
 | --- | --- | --- |
 | `infra-ansible/`, `infra-private/` | The two checkouts | Cloned once by hand |
-| `.ssh/id_ed25519` | Pi's Ansible key; the public half is in ssh-pubkeys `automation/` | Made once by hand |
+| `.ssh/id_ed25519` | Pi's Ansible key; the public half is in ssh-pubkeys `automation/`, and is infra-private's read-only deploy key on GitHub | Made once by hand |
 | `.config/infra/vault-key` | The vault key | Made once by hand; offline copy |
-| `.git-credentials` | Pi's GitHub token, for infra-private and the other private repositories | Made once by hand; offline copy |
 | `.config/infra/notify.json` | Pushover and healthchecks.io settings | roles/control, from the vault |
 | `.cache/infra/` | venv, collections, stack checkouts, staged stacks, run results | infra-run |
 
@@ -461,18 +461,19 @@ git clone https://github.com/PatrickH298/infra-ansible ~/infra-ansible
 ```
 
 Point Pi's DNS at Panda, 10.10.10.2. infra-private is private, so Pi reads
-it with a fine-grained GitHub token: *Only select repositories*
-(infra-private, and any other private repository a stack comes from), with
-*Contents* read-only and nothing else. Fine-grained tokens can always read
-public repositories, so the same token serves every fetch from GitHub. Then:
+it over SSH with its own key: add `~/.ssh/id_ed25519.pub` to infra-private on
+GitHub as a deploy key (Settings, Deploy keys), with write access off. A
+deploy key opens that one repository only, so the key that logs in to every
+host cannot change anything on GitHub. Check github.com's host key against
+[GitHub's published fingerprints](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)
+when the clone asks:
 
 ```bash
-git config --global credential.helper store && git clone https://github.com/PatrickH298/infra-private ~/infra-private
+git clone git@github.com:PatrickH298/infra-private.git ~/infra-private
 ```
 
-The clone asks for a user (your GitHub login) and the token once and stores
-them in `~/.git-credentials`. When the token expires, replace it there. Put the vault key in `~/.config/infra/vault-key` (mode
-0600), then run Pi's own daily run once, which installs everything else:
+Put the vault key in `~/.config/infra/vault-key` (mode 0600), then run Pi's
+own daily run once, which installs everything else:
 
 ```bash
 python3 ~/infra-ansible/bin/infra-run daily pi

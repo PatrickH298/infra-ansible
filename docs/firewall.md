@@ -26,7 +26,8 @@ addresses are not static and are not used between them.
 | Pi | Authentik, Bytebandit | TCP 22 | Ansible over SSH, every run |
 | Pi | Panda | UDP and TCP 53 | Pi's DNS, and Panda's health check |
 | Nexus | Panda | UDP and TCP 53 | Nexus's DNS. Same subnet (10.10.10.0/24): only if the firewall filters inside it |
-| Pi | Internet | TCP 443 | GitHub (this repository, infra-private, ssh-pubkeys, stack repositories), PyPI and Ansible Galaxy (Ansible itself), Pushover, healthchecks.io |
+| Pi | Internet | TCP 443 | GitHub (this repository, ssh-pubkeys, any stack repository), PyPI and Ansible Galaxy (Ansible itself), Pushover, healthchecks.io |
+| Pi | GitHub (github.com) | TCP 22 | infra-private, over SSH with its deploy key |
 | Pi, Panda, Nexus | Internet | TCP 23 | Borg, to each host's Storage Box sub-account |
 | Pi, Panda, Nexus | Internet | TCP 80 and 443 | Package updates (Debian, Docker, Raspberry Pi OS), container images, the healthchecks.io heartbeat; on Panda and Nexus, also Traefik's certificate (Let's Encrypt, and Cloudflare's API for DNS-01); on Nexus, the services its stacks use (below) |
 | Panda | Its usual resolver | UDP and TCP 53 | Panda resolves through the router, not itself |
