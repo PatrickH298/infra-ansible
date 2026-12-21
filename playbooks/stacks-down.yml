@@ -9,9 +9,9 @@
 # With --stack (stacks_only), only those stacks: to roll back one stack's
 # datasets on Nexus, for example.
 #
-#   infra-run stacks-down nexus --stack immich
+#   infra-run stacks-down docker-gpu --stack immich
 #   (sudo zfs rollback ...)
-#   infra-run stacks-up nexus --stack immich
+#   infra-run stacks-up docker-gpu --stack immich
 
 - name: Check the target
   hosts: localhost

@@ -13,7 +13,8 @@ America/New_York and by hand:
 | --- | --- | --- |
 | authentik, bytebandit | Lightsail VMs | Terraform in cloud-infra creates them; `playbooks/setup.yml` configures them from scratch; state on the data disk at `/srv` |
 | panda | Technitium DNS, public stacks | Nexus and Pi resolve through it |
-| nexus | the stacks in stacks/nexus (Vaultwarden, Immich, Home Assistant…) and the private stacks | Encrypted ZFS on root; never rebooted by Ansible |
+| nexus | Proxmox VE (`roles/pve`), at 10.10.40.10: the ZFS pools and the VMs | Unencrypted system SSD; the encrypted datasets wait for `nexus-unlock` after a boot; never rebooted by Ansible |
+| docker-gpu | Nexus's Docker VM, with the Arc B580: the stacks in stacks/nexus (Vaultwarden, Immich, Home Assistant…) and the private stacks | Not in `hosts.yml` until the VM exists; `host_vars/docker-gpu.yml` holds its stacks meanwhile |
 | pi | The control node | Manages itself with `ansible_connection: local`; encrypted root, never rebooted by Ansible |
 
 Related repositories:
@@ -142,8 +143,8 @@ Related repositories:
   stacks in group 2000 share files and keep their ids.
 - **Nexus networking:** Docker's default bridge is `172.19.0.1/24`, its other
   networks come from `172.20.0.0/14` (`docker_daemon_extra` in
-  `host_vars/nexus.yml`), and each network that needs static addresses gets
-  its own /24 from `172.18.0.0/16`: 172.18.200.0 to 172.18.250.255 for
+  `host_vars/docker-gpu.yml`), and each network that needs static addresses
+  gets its own /24 from `172.18.0.0/16`: 172.18.200.0 to 172.18.250.255 for
   stacks/nexus, the rest for the private stacks. Traefik's networks for
   stacks/nexus are `files/nexus/traefik/compose.override.yaml`; the private
   stacks' are in infra-private, so this repository never names them.

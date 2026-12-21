@@ -46,6 +46,11 @@ keys_of() {
   printf '%s\n' "$keys"
 }
 
+# Proxmox VE's installer leaves sudo out.
+if ! command -v visudo >/dev/null; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q sudo
+fi
+
 install -d -m 0755 /etc/ssh/authorized_keys
 for entry in admin:1500:current-workstations ansible:1501:automation; do
   IFS=: read -r user uid dir <<<"$entry"

@@ -25,6 +25,7 @@ IP addresses are fine here.
 - [The daily run](#the-daily-run)
 - [Notifications and logs](#notifications-and-logs)
 - [Secrets](#secrets)
+- [Nexus: Proxmox VE](#nexus-proxmox-ve)
 - [Nexus storage](#nexus-storage)
 - [Backups](#backups)
 - [Pi](#pi)
@@ -40,7 +41,7 @@ IP addresses are fine here.
 | `inventory/hosts.yml` | The hosts and their addresses |
 | `inventory/group_vars/`, `host_vars/` | Settings: maintenance order, stacks per host, backups |
 | `playbooks/` | `daily`, `sync`, `sync-stacks`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`; `fetch` and `check`, which infra-run runs first |
-| `roles/` | `base`, `data_disk`, `docker`, `users`, `sshd`, `heartbeat`, `borg`, `zfs`, `upgrade`, `stacks`, `control` |
+| `roles/` | `base`, `data_disk`, `docker`, `pve`, `users`, `sshd`, `heartbeat`, `borg`, `zfs`, `upgrade`, `stacks`, `control` |
 | `bin/infra-run` | What Pi runs: order, dependencies, notifications ([Runs](#runs)) |
 | `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
 | `bootstrap/first-login.sh` | Creates the `admin` and `ansible` users on a host Ansible does not manage yet |
@@ -63,7 +64,7 @@ repository can hold one stack at its root, or several, one directory each
 | 1 | authentik | 18.217.128.50 | | Borg of `/srv`, apps stopped | When needed |
 | 2 | bytebandit | 3.150.102.119 | authentik (sign-in) | Borg of `/srv`, apps stopped | When needed |
 | 3 | panda | 10.10.10.2 (one of several VLANs) | | Borg of Docker volumes and `/home`, apps stopped | When needed |
-| 4 | nexus | 10.10.10.10 | panda (DNS) | Borg from ZFS snapshots | Never: Pushover says when |
+| 4 | nexus | 10.10.40.10 (management network) | panda (DNS) | None during the move to Proxmox | Never: Pushover says when |
 | 5 | pi | 10.10.40.45 | panda (DNS) | Borg of its own secrets | Never: Pushover says when |
 
 Pi reaches every host by its IPv4 address in `inventory/hosts.yml`, never by
@@ -73,6 +74,10 @@ and dependencies are `maintenance_order` in `inventory/group_vars/all.yml`.
 
 Nexus and Pi resolve names through Technitium on Panda, at 10.10.10.2. Panda
 itself resolves through the router.
+
+Nexus runs Proxmox VE ([Nexus: Proxmox VE](#nexus-proxmox-ve)). Its Docker VM,
+docker-gpu, at 10.10.10.10, joins this table once it exists: its stacks wait in
+`inventory/host_vars/docker-gpu.yml`.
 
 ### Network
 
@@ -117,12 +122,12 @@ infra-run daily --check        # what the daily run would change, changing nothi
 infra-run daily panda          # one host's daily run, no notifications
 infra-run sync nexus           # deploy what changed on one host
 infra-run sync nexus --check   # what a sync would change
-infra-run sync-stacks nexus    # deploy what changed in the stacks, nothing else
+infra-run sync-stacks docker-gpu   # deploy what changed in the stacks, nothing else
 infra-run setup bytebandit     # set up a new or rebuilt cloud VM
-infra-run stacks-down nexus    # stop every stack on one host
-infra-run stacks-up nexus      # start them again and check their health
-infra-run stacks-down nexus --stack immich   # only that stack (repeat --stack for more)
-infra-run stacks-restart nexus --stack immich   # new containers for that stack, then the health check
+infra-run stacks-down panda    # stop every stack on one host
+infra-run stacks-up panda      # start them again and check their health
+infra-run stacks-down docker-gpu --stack immich   # only that stack (repeat --stack for more)
+infra-run stacks-restart docker-gpu --stack immich   # new containers for that stack, then the health check
 infra-run status               # how the last runs went
 infra-run notify-test          # a test Pushover and healthchecks.io pings
 ```
@@ -260,14 +265,53 @@ too. Pi reads infra-private from GitHub with its SSH key, a deploy key there
 with write access, and pushes vault edits back with it; a lost key is
 replaced, not restored, so it needs no copy.
 
+## Nexus: Proxmox VE
+
+Nexus runs Proxmox VE 9, installed from Proxmox's ISO on its own SSD (ext4,
+unencrypted), at 10.10.40.10. Its ZFS pools, nvmepool and hddpool, hold every
+VM disk and all the data. Proxmox boots without a passphrase; the encrypted
+datasets wait for `nexus-unlock`.
+
+`roles/pve` (where `pve_enabled` is true, `inventory/host_vars/nexus.yml`)
+sets what the installer leaves to you:
+
+- the no-subscription package source, with the installer's enterprise sources
+  (Proxmox VE and Ceph) turned off, before any other role runs apt;
+- the ARC limit (`pve_zfs_arc_max`), applied at once and at every boot,
+  because a VM with a PCI device passed through has all its memory pinned;
+- vfio-pci for the Arc B580 and its audio (`pve_vfio_ids`), so docker-gpu can
+  have them. A change asks for a reboot, which Pushover reports;
+- the directory mappings the VMs share host datasets through
+  (`pve_dir_mappings`, virtiofs): Ansible creates a missing one and corrects
+  its path, and never removes one;
+- `nexus-unlock` and its service.
+
+**Unlocking after a boot.** `nexus-unlock` loads the key of each encryption
+root in `pve_unlock_roots` (all with nvmepool's passphrase), mounts the
+datasets and starts the VMs set to start at boot:
+
+```bash
+ssh -t admin@10.10.40.10 sudo nexus-unlock          # Tang if it answers, otherwise asks
+ssh -t admin@10.10.40.10 sudo nexus-unlock --check  # tests the passphrase, loads nothing
+```
+
+At boot, `nexus-unlock.service` asks Tang every 30 seconds until it answers,
+when `/etc/nexus-unlock/passphrase.jwe` exists. That file is made by hand
+(`clevis encrypt tang`) and never passes through Ansible; without it, the
+service leaves the unlock to you. The other encryption roots in the pools keep
+their own passphrases and are unlocked by hand. Ansible never reboots Nexus.
+
 ## Nexus storage
 
+**During the move to Proxmox:** the stacks below wait for docker-gpu, so no run
+takes these snapshots or Borg backups until it is in the inventory.
+
 Two sets of ZFS snapshots, both recursive, configured in
-`inventory/host_vars/nexus.yml`:
+`inventory/host_vars/docker-gpu.yml`:
 
 | Set | Taken by | When | Datasets | Kept |
 | --- | --- | --- | --- | --- |
-| `maint-YYYY-MM-DD` (`-2`, `-3`… for another run that day) | Ansible | Daily window, apps stopped | `hddpool/encrypted-parent/group-replicated`, `nvmepool/encrypted-parent`, `nvmepool/ROOT`, `nvmepool/home` | 30 |
+| `maint-YYYY-MM-DD` (`-2`, `-3`… for another run that day) | Ansible | Daily window, apps stopped | `hddpool/encrypted-parent/group-replicated`, `nvmepool/encrypted-parent` | 30 |
 | `autosnap_…_frequently` | sanoid | Every 60 minutes | `hddpool`, `nvmepool/encrypted-parent` | 48 |
 | `sync-YYYY-MM-DD-HHMM` | Ansible | Before a manual sync (`sync` or `sync-stacks`), apps running | The maintenance datasets | 48 hours |
 
@@ -284,8 +328,8 @@ Two sets of ZFS snapshots, both recursive, configured in
   `/mnt/backup/<dataset>/@`: the path stays the same every night, so Borg
   skips unchanged files. `@` can never be part of a dataset name, so these
   paths cannot collide.
-- Ansible never reboots Nexus: booting needs the unlock passphrase, entered
-  over SSH (dropbear in the initramfs).
+- Ansible never reboots Nexus: its data waits for `nexus-unlock`
+  ([Nexus: Proxmox VE](#nexus-proxmox-ve)).
 
 Each stack's named volumes are binds to datasets of its own, under
 `nvmepool/encrypted-parent/docker-volumes/<stack>`, and to
@@ -305,8 +349,8 @@ Each stack lists its datasets in its inventory entry
 - **Shared ones** (`shared_datasets`): always created by hand. A run stops
   before anything is stopped if one is missing.
 
-`infra-run daily --check nexus` lists the datasets a run would create: none,
-once every name in the inventory matches the datasets on Nexus.
+`infra-run daily --check docker-gpu` lists the datasets a run would create:
+none, once every name in the inventory matches the datasets on Nexus.
 
 Temporary data can go on Nexus's scratch disk, `/mnt/scratch`: not ZFS, no
 snapshots, no backup. A stack that uses it lists it under `mounts`. If the
@@ -316,7 +360,7 @@ a start leaves that stack down
 
 Docker's own networks keep out of 172.18.0.0/16, where each network that needs
 static addresses gets a /24 of its own (`docker_daemon_extra` in
-`host_vars/nexus.yml`). 172.18.200.0 to 172.18.250.255 is stacks/nexus's; the
+`host_vars/docker-gpu.yml`). 172.18.200.0 to 172.18.250.255 is stacks/nexus's; the
 private stacks take theirs from the rest.
 
 Traefik's networks on Nexus come from two files: stacks/nexus's applications in
@@ -326,7 +370,7 @@ infra-private's `files/nexus/traefik/compose.private.yaml`.
 **Rolling back one stack:**
 
 ```bash
-infra-run stacks-down nexus --stack immich
+infra-run stacks-down docker-gpu --stack immich
 ```
 
 ```bash
@@ -336,7 +380,7 @@ sudo zfs rollback -r nvmepool/encrypted-parent/docker-volumes/immich@maint-2026-
 (By hand: Ansible never rolls back.)
 
 ```bash
-infra-run stacks-up nexus --stack immich
+infra-run stacks-up docker-gpu --stack immich
 ```
 
 - A `maint-` snapshot was taken with every app stopped: the safe point for a
@@ -387,13 +431,13 @@ upgrades.
 1. The daily run takes the host over with `borg_daily: false`.
 2. On Nexus, in bash, mount that run's maintenance snapshot where the daily
    run mounts it (the datasets are `zfs_maintenance_datasets` in
-   `inventory/host_vars/nexus.yml`), and back it up in a systemd unit, which
+   `inventory/host_vars/docker-gpu.yml`), and back it up in a systemd unit, which
    goes on after you log out:
 
    ```bash
    sudo borg-run info >/dev/null || sudo borg-run init --encryption=repokey-blake2 --make-parent-dirs
-   snap=maint-YYYY-MM-DD   # zfs list -H -t snapshot -o name nvmepool/home
-   mapfile -t paths < <(sudo zfs-maint mount "$snap" /mnt/backup hddpool/encrypted-parent/group-replicated nvmepool/encrypted-parent nvmepool/ROOT nvmepool/home)
+   snap=maint-YYYY-MM-DD   # zfs list -H -t snapshot -o name nvmepool/encrypted-parent
+   mapfile -t paths < <(sudo zfs-maint mount "$snap" /mnt/backup hddpool/encrypted-parent/group-replicated nvmepool/encrypted-parent)
    sudo systemd-run --unit=borg-first --collect -E HOME=/root borg-run create --stats --one-file-system --exclude-caches --compression zstd,3 --lock-wait 600 '::nexus-{now:%Y-%m-%dT%H:%M:%S}' "${paths[@]}"
    journalctl -fu borg-first
    ```

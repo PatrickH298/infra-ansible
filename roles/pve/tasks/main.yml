@@ -1,0 +1,187 @@
+# What the Proxmox installer leaves to you: memory for the VMs, PCI
+# passthrough, directory mappings, and the unlock after a boot. The package
+# sources are tasks/sources.yml, which runs before every other role.
+
+- name: Check the settings
+  ansible.builtin.assert:
+    quiet: true
+    that:
+      - pve_zfs_arc_max | int >= 0
+      - pve_vfio_ids | select('match', '^[0-9a-f]{4}:[0-9a-f]{4}$') | list | length == pve_vfio_ids | length
+      - pve_vfio_softdeps | select('match', '^[A-Za-z0-9_-]+$') | list | length == pve_vfio_softdeps | length
+      - pve_dir_mappings.keys() | select('match', '^[A-Za-z][A-Za-z0-9_-]*$') | list | length == pve_dir_mappings | length
+      - pve_dir_mappings.values() | select('match', '^/') | list | length == pve_dir_mappings | length
+      # nexus-unlock reads the roots one per line.
+      - pve_unlock_roots | select('match', '^[A-Za-z0-9_.:/-]+$') | list | length == pve_unlock_roots | length
+    fail_msg: >-
+      pve_vfio_ids must be vendor:device IDs in lower-case hex (8086:e20b), pve_vfio_softdeps driver names,
+      pve_dir_mappings ids (a letter, then letters, digits, - or _) and absolute paths, and pve_unlock_roots
+      dataset names.
+
+- name: Install the packages Proxmox needs here
+  ansible.builtin.apt:
+    name: "{{ pve_packages }}"
+    state: present
+
+# --- Memory ------------------------------------------------------------------------
+
+- name: Limit ZFS's ARC at boot
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/zfs.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/pve): leave room for the VMs' pinned memory.
+      options zfs zfs_arc_max={{ pve_zfs_arc_max | int }}
+  register: pve_arc_conf
+  when: pve_zfs_arc_max | int > 0
+
+- name: Read the ARC limit in force
+  ansible.builtin.slurp:
+    src: /sys/module/zfs/parameters/zfs_arc_max
+  register: pve_arc_now
+  when: pve_zfs_arc_max | int > 0
+
+# The ARC shrinks to the new limit at once: no reboot.
+- name: Apply the ARC limit now
+  ansible.builtin.command:
+    argv: [tee, /sys/module/zfs/parameters/zfs_arc_max]
+    stdin: "{{ pve_zfs_arc_max | int }}"
+  changed_when: true
+  when:
+    - pve_zfs_arc_max | int > 0
+    - pve_arc_now.content | b64decode | trim | int != pve_zfs_arc_max | int
+
+# --- PCI passthrough ---------------------------------------------------------------
+
+- name: Load the VFIO modules at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/vfio.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/pve).
+      vfio
+      vfio_iommu_type1
+      vfio_pci
+  register: pve_vfio_modules
+  when: pve_vfio_ids | length > 0
+
+- name: Give the passthrough devices to vfio-pci at boot
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/vfio.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/pve): vfio-pci takes these devices, and
+      # their own drivers load after it.
+      options vfio-pci ids={{ pve_vfio_ids | join(',') }}
+      {% for driver in pve_vfio_softdeps %}
+      softdep {{ driver }} pre: vfio-pci
+      {% endfor %}
+  register: pve_vfio_conf
+  when: pve_vfio_ids | length > 0
+
+# The initramfs loads some drivers itself, with the options it was built with.
+- name: Update the initramfs
+  ansible.builtin.command:
+    argv: [update-initramfs, -u, -k, all]
+  changed_when: true
+  when: >-
+    pve_arc_conf is changed or pve_vfio_modules is changed or pve_vfio_conf is changed
+
+# roles/upgrade reads this flag, and the run reports that the host needs a
+# reboot.
+- name: Ask for a reboot, which hands the devices to vfio-pci
+  ansible.builtin.copy:
+    dest: /run/reboot-required
+    owner: root
+    group: root
+    mode: "0644"
+    content: "*** System restart required ***\n"
+  when: pve_vfio_modules is changed or pve_vfio_conf is changed
+
+# --- Directory mappings ------------------------------------------------------------
+
+- name: Read the directory mappings
+  ansible.builtin.command:
+    argv: [pvesh, get, /cluster/mapping/dir, --output-format, json]
+  register: pve_dir_mappings_read
+  changed_when: false
+  check_mode: false
+  when: pve_dir_mappings | length > 0
+
+- name: Create or correct each directory mapping
+  ansible.builtin.command:
+    argv: >-
+      {{ ['pvesh', 'set', '/cluster/mapping/dir/' ~ item.key, '--map', pve_dir_map]
+         if pve_dir_mappings_have[item.key] is defined else
+         ['pvesh', 'create', '/cluster/mapping/dir', '--id', item.key, '--map', pve_dir_map] }}
+  changed_when: true
+  vars:
+    pve_dir_mappings_have: >-
+      {{ pve_dir_mappings_read.stdout | from_json | items2dict(key_name='id', value_name='map') }}
+    pve_dir_map: "node={{ pve_node }},path={{ item.value }}"
+  loop: "{{ pve_dir_mappings | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: pve_dir_mappings_have[item.key] | default([]) | sort != [pve_dir_map]
+
+# --- Unlocking ---------------------------------------------------------------------
+
+- name: Set up nexus-unlock
+  when: pve_unlock_roots | length > 0
+  block:
+    - name: Create /etc/nexus-unlock (the Clevis file goes there, by hand)
+      ansible.builtin.file:
+        path: /etc/nexus-unlock
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      register: pve_unlock_dir
+
+    # In check mode the directory is not created, and copy refuses a
+    # destination in a directory that does not exist.
+    - name: List the encryption roots nexus-unlock loads
+      ansible.builtin.copy:
+        dest: /etc/nexus-unlock/roots
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          # Managed by Ansible (roles/pve): one per line, all with the same passphrase.
+          {% for root in pve_unlock_roots %}
+          {{ root }}
+          {% endfor %}
+      when: not (ansible_check_mode and pve_unlock_dir is changed)
+
+    - name: Install nexus-unlock
+      ansible.builtin.copy:
+        src: nexus-unlock
+        dest: /usr/local/sbin/nexus-unlock
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install nexus-unlock's service
+      ansible.builtin.template:
+        src: nexus-unlock.service.j2
+        dest: /etc/systemd/system/nexus-unlock.service
+        owner: root
+        group: root
+        mode: "0644"
+      register: pve_unlock_unit
+
+    # Enabled for the next boot, never started by a run: the datasets are
+    # unlocked already whenever Ansible runs. Check mode writes no unit, so
+    # systemd would not know it yet.
+    - name: Run nexus-unlock's service at every boot
+      ansible.builtin.systemd_service:
+        name: nexus-unlock.service
+        enabled: true
+        daemon_reload: true
+      when: not (ansible_check_mode and pve_unlock_unit is changed)

@@ -1,0 +1,33 @@
+# Proxmox VE's package sources. playbooks/tasks/configure.yml runs this before
+# roles/base, whose apt update would fail on an enterprise source.
+
+- name: Check for the enterprise sources
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ pve_enterprise_sources }}"
+  register: pve_enterprise_files
+
+# Each file is the installer's, one stanza, left as it is but for this line.
+- name: Turn off each enterprise source
+  ansible.builtin.lineinfile:
+    path: "{{ item.item }}"
+    regexp: '^Enabled:'
+    line: "Enabled: no"
+    insertafter: '^Types:'
+  loop: "{{ pve_enterprise_files.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Add the no-subscription source
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/proxmox.sources
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/pve).
+      Types: deb
+      URIs: {{ pve_repo_url }}
+      Suites: {{ ansible_facts['distribution_release'] }}
+      Components: {{ pve_repo_component }}
+      Signed-By: {{ pve_repo_key }}

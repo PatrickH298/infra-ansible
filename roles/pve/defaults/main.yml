@@ -1,0 +1,49 @@
+# A Proxmox VE host (Nexus): applied where pve_enabled is true
+# (playbooks/tasks/configure.yml). Proxmox itself comes from its installer;
+# this role sets what the installer leaves to you.
+pve_enabled: false
+
+# --- Package sources ---------------------------------------------------------------
+# Proxmox VE without a subscription: the no-subscription source on, and the
+# enterprise sources the installer adds (Proxmox VE and Ceph) off, since they
+# refuse a host without a subscription.
+pve_repo_url: http://download.proxmox.com/debian/pve
+pve_repo_component: pve-no-subscription
+pve_repo_key: /usr/share/keyrings/proxmox-archive-keyring.gpg
+pve_enterprise_sources:
+  - /etc/apt/sources.list.d/pve-enterprise.sources
+  - /etc/apt/sources.list.d/ceph.sources
+
+pve_packages:
+  # Serves a host directory to a VM (directory mappings, virtiofs).
+  - virtiofsd
+  # nexus-unlock's Tang client.
+  - clevis
+
+# --- Memory ------------------------------------------------------------------------
+# The most memory ZFS's ARC may take, in bytes; 0 leaves ZFS's default. A VM
+# with a PCI device passed through has all of its memory pinned, so the ARC
+# must leave room for every VM.
+pve_zfs_arc_max: 0
+
+# --- PCI passthrough ---------------------------------------------------------------
+# vendor:device IDs that vfio-pci takes at boot, so a VM can have them.
+pve_vfio_ids: []
+# The drivers that would otherwise take those devices: they load after
+# vfio-pci, which then has them already.
+pve_vfio_softdeps: []
+
+# --- Directory mappings ------------------------------------------------------------
+# id: host path. A VM shares a host directory through its mapping
+# (virtiofs<N>: dirid=<id>). Ansible creates a missing mapping and corrects
+# its path; it never removes one.
+pve_dir_mappings: {}
+
+# --- Unlocking ---------------------------------------------------------------------
+# The ZFS encryption roots nexus-unlock loads after a boot, all with the same
+# passphrase. Empty: no nexus-unlock.
+pve_unlock_roots: []
+
+# The Proxmox node's name: the short hostname the installer set, which Ansible
+# never changes at home (roles/base).
+pve_node: "{{ ansible_facts['hostname'] }}"
