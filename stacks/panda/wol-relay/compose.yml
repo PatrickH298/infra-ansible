@@ -9,7 +9,7 @@
 
 services:
   wol-relay:
-    image: ghcr.io/patrickh298/wol-relay:1.1.0@sha256:cc30860c9bac6c2915de0a5befe7e3048036505d8eee0afedc910a67999571b9
+    image: ghcr.io/patrickh298/wol-relay:1.1.0@sha256:79730ea7b63b8e54c3dfab3ed41c5c290669148b7ca609a793a5c214c5382ee0
     restart: unless-stopped
 
     # Required: the packet must leave through Panda's own VLAN interfaces,
