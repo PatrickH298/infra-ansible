@@ -216,6 +216,32 @@ class StackList(unittest.TestCase):
         self.assertTrue(stacks.stack_errors([self.good(path="../immich")]))
         self.assertTrue(stacks.stack_errors([self.good(path="/abs")]))
 
+    def test_stack_in_this_repository(self):
+        # src (infra-ansible) or private_src (infra-private): no repo, ref or path.
+        self.assertEqual(stacks.stack_errors([{"name": "web", "src": "stacks/web"}]), [])
+        self.assertEqual(stacks.stack_errors([{"name": "web", "private_src": "stacks/web"}]), [])
+        for bad in ({"src": "stacks/web", "repo": "https://github.com/example/web"},
+                    {"src": "stacks/web", "private_src": "stacks/web"},
+                    {"src": "stacks/web", "ref": "main"},
+                    {"private_src": "stacks/web", "path": "web"},
+                    {"src": "../web"},
+                    {"src": "/abs"},
+                    {}):
+            self.assertTrue(stacks.stack_errors([dict(bad, name="web")]), bad)
+        # Another stack's files can come from one of these.
+        errors = stacks.stack_errors([{"name": "own", "src": "stacks/own"},
+                                      self.good(files=[{"path": "x", "stack": "own", "src": "y"}])])
+        self.assertEqual(errors, [])
+
+    def test_sources(self):
+        dirs = ("/c/repos", "/c/infra-ansible", "/c/infra-private")
+        self.assertEqual(stacks.stack_source({"src": "stacks/web"}, *dirs), "/c/infra-ansible/stacks/web")
+        self.assertEqual(stacks.stack_source({"private_src": "stacks/web"}, *dirs), "/c/infra-private/stacks/web")
+        repo = {"repo": "https://github.com/o/r"}
+        checkout = "/c/repos/" + stacks.stack_checkout(repo)
+        self.assertEqual(stacks.stack_source(repo, *dirs), checkout)
+        self.assertEqual(stacks.stack_source(dict(repo, path="immich"), *dirs), checkout + "/immich")
+
     def test_checkout_names(self):
         a = stacks.stack_checkout({"repo": "https://github.com/o/r", "ref": "main"})
         self.assertTrue(a.startswith("github.com-o-r@main-"))

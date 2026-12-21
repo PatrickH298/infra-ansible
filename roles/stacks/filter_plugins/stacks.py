@@ -6,6 +6,9 @@ themselves would print them.
 
 stack_checkout names the checkout a stack's repository is fetched into: one
 per repository and ref, however many stacks use it.
+
+stack_source is the directory on Pi a stack is staged from: in its
+repository's checkout, or in infra-ansible's or infra-private's own.
 """
 
 import hashlib
@@ -19,10 +22,11 @@ ABSPATH_RE = re.compile(r"^/\S+$")
 DATASET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*(/[A-Za-z0-9_.:-]+)+$")
 MOUNTPOINT_RE = re.compile(r"^(/[A-Za-z0-9._-]+)+$")
 STACK_KEYS = {
-    "name", "repo", "ref", "path", "wait_timeout", "env", "files", "host_dirs", "secrets", "preserve",
+    "name", "repo", "ref", "path", "src", "private_src", "wait_timeout", "env", "files", "host_dirs", "secrets", "preserve",
     "mounts", "datasets", "shared_datasets",
 }
 FILE_SOURCES = ("src", "private_src", "link")
+STACK_SOURCES = ("repo", "src", "private_src")
 
 
 def _relpath_ok(path):
@@ -68,11 +72,23 @@ def stack_errors(stacks):
         unknown = sorted(set(stack) - STACK_KEYS)
         if unknown:
             errors.append(f"{label}: unknown keys {', '.join(unknown)}")
-        if not isinstance(stack.get("repo"), str) or not REPO_RE.match(stack["repo"]):
-            errors.append(f"{label}: repo must be an https://, ssh:// or file:/// URL")
-        ref = stack.get("ref", "main")
-        if not isinstance(ref, str) or not REF_RE.match(ref) or ".." in ref:
-            errors.append(f"{label}: invalid ref")
+        sources = [k for k in STACK_SOURCES if k in stack]
+        if len(sources) != 1:
+            errors.append(f"{label}: needs exactly one of repo, src or private_src")
+        elif sources == ["repo"]:
+            if not isinstance(stack["repo"], str) or not REPO_RE.match(stack["repo"]):
+                errors.append(f"{label}: repo must be an https://, ssh:// or file:/// URL")
+            ref = stack.get("ref", "main")
+            if not isinstance(ref, str) or not REF_RE.match(ref) or ".." in ref:
+                errors.append(f"{label}: invalid ref")
+        else:
+            # Deployed from the commit of infra-ansible (or infra-private) the
+            # run uses: no ref of its own, and src names the directory.
+            if not _relpath_ok(stack[sources[0]]):
+                errors.append(f"{label}: {sources[0]} must be a directory inside the repository, relative to its root")
+            for key in ("ref", "path"):
+                if key in stack:
+                    errors.append(f"{label}: {key} goes with repo only, not {sources[0]}")
         try:
             if int(stack.get("wait_timeout", 600)) < 30:
                 raise ValueError
@@ -161,6 +177,18 @@ def stack_errors(stacks):
     return errors
 
 
+def stack_source(stack, repos_dir, infra_dir, private_dir):
+    """The directory on Pi that holds a stack's compose file: src in
+    infra-ansible's checkout, private_src in infra-private's, or path (default
+    the root) in the checkout of its repository."""
+    if "src" in stack:
+        return f"{infra_dir}/{stack['src']}"
+    if "private_src" in stack:
+        return f"{private_dir}/{stack['private_src']}"
+    checkout = f"{repos_dir}/{stack_checkout(stack)}"
+    return f"{checkout}/{stack['path']}" if "path" in stack else checkout
+
+
 def stack_checkout(stack):
     """The directory name of a stack's checkout: readable, and unique per
     repository and ref (the hash tells apart URLs that read the same)."""
@@ -173,4 +201,4 @@ def stack_checkout(stack):
 
 class FilterModule:
     def filters(self):
-        return {"stack_errors": stack_errors, "stack_checkout": stack_checkout}
+        return {"stack_errors": stack_errors, "stack_checkout": stack_checkout, "stack_source": stack_source}
