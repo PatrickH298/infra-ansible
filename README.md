@@ -1,8 +1,7 @@
 # infra-ansible
 
-Ansible for every host: the two Lightsail VMs (Authentik and Bytebandit), the
-runner (an OVH VPS for Forgejo's CI jobs) and the machines at home (Panda,
-Nexus and Pi). Pi runs it:
+Ansible for every host: the two Lightsail VMs (Authentik and Bytebandit) and
+the machines at home (Panda, Nexus and Pi). Pi runs it:
 
 - daily at 05:00 Eastern, the maintenance run: update, back up, upgrade,
   restart;
@@ -12,13 +11,12 @@ Nexus and Pi). Pi runs it:
 Terraform in [cloud-infra](https://github.com/PatrickH298/cloud-infra) creates
 the cloud resources. The compose repositories (traefik-crowdsec,
 authentik-server, ipvalet-personal-deployment, traefik-internal, panda-pub,
-nexus-pub, runner-pub and the rest) stay the source of truth for what each
-stack runs. A repository holds one stack, or several in a directory each
-(panda-pub: Panda's Technitium and wol-relay; nexus-pub: Nexus's public
-stacks; runner-pub: Forgejo's runner).
+nexus-pub and the rest) stay the source of truth for what each stack runs. A
+repository holds one stack, or several in a directory each (panda-pub:
+Panda's Technitium and wol-relay; nexus-pub: Nexus's public stacks).
 
 This repository is public. Secrets and Nexus's private stacks live in
-**infra-private**, on Forgejo on Nexus ([its layout](examples/infra-private/README.md)).
+**infra-private**, a private GitHub repository ([its layout](examples/infra-private/README.md)).
 IP addresses are fine here.
 
 ## Contents
@@ -34,7 +32,6 @@ IP addresses are fine here.
 - [Pi](#pi)
 - [Taking over a host at home](#taking-over-a-host-at-home)
 - [A new or rebuilt cloud VM](#a-new-or-rebuilt-cloud-vm)
-- [The runner](#the-runner)
 - [Host keys](#host-keys)
 - [Tests and CI](#tests-and-ci)
 
@@ -67,22 +64,20 @@ repository can hold one stack at its root, or several, one directory each
 | 2 | bytebandit | 3.150.102.119 | authentik (sign-in) | Borg of `/srv`, apps stopped | When needed |
 | 3 | panda | 10.10.10.2 (one of several VLANs) | | Borg of Docker volumes and `/home`, apps stopped | When needed |
 | 4 | nexus | 10.10.10.10 | panda (DNS) | Borg from ZFS snapshots | Never: Pushover says when |
-| 5 | runner | 135.148.138.62 (OVH VPS) | | None: nothing on it needs keeping | When needed |
-| 6 | pi | 10.10.40.45 | panda (DNS) | Borg of its own secrets | Never: Pushover says when |
+| 5 | pi | 10.10.40.45 | panda (DNS) | Borg of its own secrets | Never: Pushover says when |
 
 Pi reaches every host by its IPv4 address in `inventory/hosts.yml`, never by
 name, so no run depends on Panda's DNS. The hosts at home also have IPv6
 addresses, but they are not static and are not used inside the LAN. The order
 and dependencies are `maintenance_order` in `inventory/group_vars/all.yml`.
 
-Nexus and Pi resolve names through Technitium on Panda, at 10.10.10.2. That is
-how Pi finds Forgejo, `forgejo.holderhub.net`, which must have only an A record
-there, so git reaches it over IPv4. Panda itself resolves through the router.
+Nexus and Pi resolve names through Technitium on Panda, at 10.10.10.2. Panda
+itself resolves through the router.
 
 ### Network
 
 [docs/firewall.md](docs/firewall.md) lists every connection the network must
-allow for these hosts: Pi to each host, DNS, Forgejo, Borg, updates, and
+allow for these hosts: Pi to each host, DNS, GitHub, Borg, updates, and
 people's own access.
 
 Every host has two login users, both keys only with passwordless sudo:
@@ -260,7 +255,7 @@ READMEs give, in `no_log` tasks. [examples/infra-private](examples/infra-private
 lists every vault variable.
 
 Two things cannot be in the vault, because Pi needs them to open it: the vault
-key and Pi's Forgejo token (`~/.git-credentials`). They live on Pi only.
+key and Pi's GitHub token (`~/.git-credentials`). They live on Pi only.
 Pi's Borg backup holds them, and they need an offline copy too.
 
 ## Nexus storage
@@ -354,9 +349,8 @@ infra-run stacks-up nexus --stack immich
 
 Every host backs up daily to its own Borg repository on the Hetzner Storage
 Box, through its own sub-account and SSH key, and keeps its last 30 archives.
-The runner is the exception: `backup_method: none` in its inventory, so it
-has no Borg client, no repository and no Borg secrets
-([The runner](#the-runner)).
+A host with nothing worth keeping can say `backup_method: none` in its
+inventory instead: no Borg client, no repository and no Borg secrets.
 
 - Archives are named `<host>-<time>`.
 - After each backup the host prunes (`borg prune --keep-last 30`) and compacts.
@@ -427,7 +421,7 @@ roles/control keeps infra-run, its timer and its notification settings. Layout, 
 | `infra-ansible/`, `infra-private/` | The two checkouts | Cloned once by hand |
 | `.ssh/id_ed25519` | Pi's Ansible key; the public half is in ssh-pubkeys `automation/` | Made once by hand |
 | `.config/infra/vault-key` | The vault key | Made once by hand; offline copy |
-| `.git-credentials` | Pi's Forgejo token, for infra-private (Nexus's private stacks included) | Made once by hand; offline copy |
+| `.git-credentials` | Pi's GitHub token, for infra-private and the other private repositories | Made once by hand; offline copy |
 | `.config/infra/notify.json` | Pushover and healthchecks.io settings | roles/control, from the vault |
 | `.cache/infra/` | venv, collections, stack checkouts, staged stacks, run results | infra-run |
 
@@ -466,16 +460,18 @@ Then as `ansible` (`sudo -iu ansible`):
 git clone https://github.com/PatrickH298/infra-ansible ~/infra-ansible
 ```
 
-Pi resolves Forgejo through Technitium. So first, point Pi's DNS at Panda,
-10.10.10.2, and nothing else: no resolver the router hands out, over IPv4 or
-IPv6, which would not know Forgejo's name. Then:
+Point Pi's DNS at Panda, 10.10.10.2. infra-private is private, so Pi reads
+it with a fine-grained GitHub token: *Only select repositories*
+(infra-private, and any other private repository a stack comes from), with
+*Contents* read-only and nothing else. Fine-grained tokens can always read
+public repositories, so the same token serves every fetch from GitHub. Then:
 
 ```bash
-git config --global credential.helper store && git clone https://forgejo.holderhub.net/<owner>/infra-private ~/infra-private
+git config --global credential.helper store && git clone https://github.com/PatrickH298/infra-private ~/infra-private
 ```
 
-The clone asks for the Forgejo user and token once and stores them in
-`~/.git-credentials`. Put the vault key in `~/.config/infra/vault-key` (mode
+The clone asks for a user (your GitHub login) and the token once and stores
+them in `~/.git-credentials`. When the token expires, replace it there. Put the vault key in `~/.config/infra/vault-key` (mode
 0600), then run Pi's own daily run once, which installs everything else:
 
 ```bash
@@ -557,72 +553,13 @@ stack-sync, move one at a time, authentik first: cloud-infra's README,
 "Moving a VM to infra-ansible". Their stacks keep their Compose project
 names, so they find their volumes and data on the disk.
 
-## The runner
-
-`runner` is an OVH VPS (Debian 13, 2 vCPU, 4 GB) that runs Forgejo's CI
-jobs, so code from a workflow never runs at home. It is outside the LAN: it
-reaches Forgejo through the router, which forwards its two addresses, and
-Traefik on Nexus (Forgejo has no address allowlist). Forgejo never connects
-to it; nothing does but SSH. `runner.holderhub.net` points at
-it (cloud-infra's Terraform, DNS only).
-
-Its one stack is Forgejo's runner, from
-[runner-pub](https://github.com/PatrickH298/runner-pub). Each job runs in a
-new container with the host's Docker socket, so jobs can build and push
-images. That makes a job root on the runner, which is why the runner is a
-VPS of its own with nothing worth keeping (runner-pub's README.md, "Who can
-run jobs here"). A second service in the stack removes the images no
-container uses once a day, so old ones do not fill the disk.
-
-The runner is registered with Forgejo once, by hand (runner-pub's README.md,
-"Registering the runner"). The registration is in the vault
-(`vault_forgejo_runner_uuid` and `vault_forgejo_runner_token`). The
-inventory writes it to `/srv/secrets/forgejo-runner/runner.json`, which only
-the runner's uid, 24182, can read.
-
-Nothing on it needs keeping, so it has no backup (`backup_method: none`): a
-broken or compromised runner is reinstalled, never restored. To install or
-reinstall it:
-
-1. In OVH's control panel, reinstall it with Debian 13.
-2. On it, as root: `bootstrap/first-login.sh`, as for a host at home
-   ([Taking over a host at home](#taking-over-a-host-at-home)).
-3. From Pi, forget its old host key, then log in once and check the new key's
-   fingerprint against the VM's own
-   (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` there):
-
-   ```bash
-   sudo -u ansible ssh-keygen -R 135.148.138.62
-   ```
-
-   ```bash
-   sudo -u ansible ssh ansible@135.148.138.62 true
-   ```
-
-4. See what the daily run would change, then run it:
-
-   ```bash
-   infra-run daily --check runner
-   ```
-
-   ```bash
-   infra-run daily runner
-   ```
-
-Its vault (infra-private, `host_vars/runner/vault.yml`) holds its
-healthchecks.io heartbeat and the runner's registration. A reinstall keeps
-the registration: the daily run writes it again from the vault. After a
-compromise, register the runner again with a new secret first: whoever had
-the old one could take its jobs.
-
 ## Host keys
 
 Daily runs and syncs never accept a changed SSH host key: Pi's known_hosts
 must match, for Ansible's connection and for the stacks' files it sends
 with rsync. `infra-run setup` is the only command that replaces a host's key,
 because a rebuilt VM has a new one. For a host at home, check the key by hand
-once ([Taking over a host at home](#taking-over-a-host-at-home)); for the
-runner, after every reinstall ([The runner](#the-runner)).
+once ([Taking over a host at home](#taking-over-a-host-at-home)).
 
 ## Tests and CI
 

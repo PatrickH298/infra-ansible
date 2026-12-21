@@ -6,24 +6,23 @@ to change it without breaking a host.
 
 ## What this is
 
-Ansible for six hosts, run from Pi by `bin/infra-run`, daily at 05:00
+Ansible for five hosts, run from Pi by `bin/infra-run`, daily at 05:00
 America/New_York and by hand:
 
 | Host | What | Notes |
 | --- | --- | --- |
 | authentik, bytebandit | Lightsail VMs | Terraform in cloud-infra creates them; `playbooks/setup.yml` configures them from scratch; state on the data disk at `/srv` |
 | panda | Technitium DNS, public stacks | Nexus and Pi resolve through it |
-| nexus | nexus-pub's stacks (Vaultwarden, Immich, Home Assistant…), Forgejo and the private stacks | Encrypted ZFS on root; never rebooted by Ansible |
-| runner | An OVH VPS for Forgejo's CI jobs | Outside the LAN; reinstalled by hand, then taken over by the daily run; no backup (`backup_method: none`) |
+| nexus | nexus-pub's stacks (Vaultwarden, Immich, Home Assistant…) and the private stacks | Encrypted ZFS on root; never rebooted by Ansible |
 | pi | The control node | Manages itself with `ansible_connection: local`; encrypted root, never rebooted by Ansible |
 
 Related repositories:
 - **cloud-infra**: Terraform, and the minimal `user_data`.
-- **infra-private**: on Forgejo on Nexus. Holds the vault and Nexus's
+- **infra-private**: a private GitHub repository. Holds the vault and Nexus's
   `private_stacks`; `examples/infra-private/` shows its layout.
 - **ssh-pubkeys**: login keys.
 - **The stack repositories**: one compose project each, or several in a
-  directory each (panda-pub, nexus-pub, runner-pub).
+  directory each (panda-pub, nexus-pub).
 
 ## Rules that protect the hosts
 
@@ -118,19 +117,20 @@ Related repositories:
   needs `stack_errors` (in `roles/stacks/filter_plugins/stacks.py`) updated
   too, or every run refuses the stack. A repository holds one stack at its
   root (traefik-crowdsec, authentik-server, ipvalet-personal-deployment) or
-  several, one directory each, chosen with `path` (panda-pub, nexus-pub,
-  runner-pub). Pi fetches each repository and ref once, into the checkout
+  several, one directory each, chosen with `path` (panda-pub, nexus-pub).
+  Pi fetches each repository and ref once, into the checkout
   `stack_checkout` names.
 - **Service uids:** a stack whose container owns a secret, or whose image
   would run it as 1000 (many images' default user), runs as a uid and gid
   of its own, which no account and no other container uses on that host:
   - 24180: Traefik (traefik-internal, on Panda and Nexus);
   - 24181: wol-relay (Panda);
-  - 24182: Forgejo's runner (the runner);
+  - 24182: Forgejo's runner (the runner, retired): not to be reused;
   - 24183: Syncthing, 24184: step-ca, 24185: suwayomi, 24186: Minecraft,
     24187: the authentik proxy outpost (Nexus, nexus-pub);
   - 24188: a private stack on Nexus (infra-private names it);
-  - 20728: Forgejo (Nexus), which it ran as before infra-ansible;
+  - 20728: Forgejo (Nexus, retired), which it ran as before infra-ansible:
+    its dataset still holds files it owns, so not to be reused;
   - 6952: Paperless (Nexus, nexus-pub), the same.
 
   A new one takes the next number after 24188, and is listed here (a
