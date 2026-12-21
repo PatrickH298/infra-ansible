@@ -256,8 +256,9 @@ lists every vault variable.
 
 The vault key cannot be in the vault, because Pi needs it to open it. It
 lives on Pi only: Pi's Borg backup holds it, and it needs an offline copy
-too. Pi reads infra-private from GitHub with its SSH key, a read-only deploy
-key there; a lost key is replaced, not restored, so it needs no copy.
+too. Pi reads infra-private from GitHub with its SSH key, a deploy key there
+with write access, and pushes vault edits back with it; a lost key is
+replaced, not restored, so it needs no copy.
 
 ## Nexus storage
 
@@ -420,7 +421,7 @@ roles/control keeps infra-run, its timer and its notification settings. Layout, 
 | Path | What | Where it comes from |
 | --- | --- | --- |
 | `infra-ansible/`, `infra-private/` | The two checkouts | Cloned once by hand |
-| `.ssh/id_ed25519` | Pi's Ansible key; the public half is in ssh-pubkeys `automation/`, and is infra-private's read-only deploy key on GitHub | Made once by hand |
+| `.ssh/id_ed25519` | Pi's Ansible key; the public half is in ssh-pubkeys `automation/`, and is infra-private's deploy key on GitHub, with write access | Made once by hand |
 | `.config/infra/vault-key` | The vault key | Made once by hand; offline copy |
 | `.config/infra/notify.json` | Pushover and healthchecks.io settings | roles/control, from the vault |
 | `.cache/infra/` | venv, collections, stack checkouts, staged stacks, run results | infra-run |
@@ -462,14 +463,17 @@ git clone https://github.com/PatrickH298/infra-ansible ~/infra-ansible
 
 Point Pi's DNS at Panda, 10.10.10.2. infra-private is private, so Pi reads
 it over SSH with its own key: add `~/.ssh/id_ed25519.pub` to infra-private on
-GitHub as a deploy key (Settings, Deploy keys), with write access off. A
-deploy key opens that one repository only, so the key that logs in to every
-host cannot change anything on GitHub. Check github.com's host key against
+GitHub as a deploy key (Settings, Deploy keys), with write access on: the
+vault is edited on Pi, where its key is, and pushed from there. A deploy key
+opens that one repository only, so the key that logs in to every host can
+change nothing else on GitHub. Check github.com's host key against
 [GitHub's published fingerprints](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)
-when the clone asks:
+when the clone asks. Then turn on its hook that refuses an unencrypted
+`vault.yml`, and give Pi's commits a name:
 
 ```bash
 git clone git@github.com:PatrickH298/infra-private.git ~/infra-private
+cd ~/infra-private && git config core.hooksPath ci/hooks && git config user.name Pi && git config user.email ansible@pi
 ```
 
 Put the vault key in `~/.config/infra/vault-key` (mode 0600), then run Pi's
