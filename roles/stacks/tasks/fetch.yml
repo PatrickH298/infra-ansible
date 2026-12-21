@@ -9,7 +9,8 @@
     stacks_fetch: >-
       {%- set out = {} -%}
       {%- for h in fetch_targets -%}
-      {%- for s in hostvars[h].stacks | default([]) + hostvars[h].private_stacks | default([]) -%}
+      {#- A stack with src or private_src is in a checkout Pi already has. -#}
+      {%- for s in (hostvars[h].stacks | default([]) + hostvars[h].private_stacks | default([])) | selectattr('repo', 'defined') -%}
       {%- set key = s | stack_checkout -%}
       {%- set users = out[key].users if key in out else [] -%}
       {%- set _ = out.update({key: {'repo': s.repo, 'ref': s.ref | default('main'), 'users': users + [h ~ '/' ~ s.name]}}) -%}

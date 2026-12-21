@@ -1,6 +1,8 @@
-# Two stacks, started in order: proxy, from a directory of a repository that
+# Four stacks, started in order: proxy, from a directory of a repository that
 # holds several stacks, needs a file from web's repository and one from
-# infra-ansible; web needs a secret.
+# infra-ansible; web needs a secret. own and private are in repositories the
+# run already has (src: infra-ansible, private_src: infra-private), and own
+# takes a file from private's directory.
 stacks:
   - name: proxy
     repo: "file://{{ lookup('ansible.builtin.env', 'TEST_WORK') }}/repos/stack-group"
@@ -32,3 +34,13 @@ stacks:
     secrets:
       - path: /srv/secrets/web/token
         content: "{{ vault_web_token }}\n"
+  - name: own
+    src: tests/private/stacks/hello
+    wait_timeout: 60
+    files:
+      - path: site/from-private.html
+        stack: private
+        src: site/index.html
+  - name: private
+    private_src: stacks/hello
+    wait_timeout: 60
