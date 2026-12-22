@@ -14,7 +14,7 @@ Nexus's private stacks are in infra-private.
 | [`baikal`](baikal/compose.yaml) | Baïkal: CalDAV and CardDAV | baikal.holderhub.net |
 | [`beszel`](beszel/compose.yaml) | Beszel's hub, and its agent on Nexus (host, disks, ZFS, containers) | beszel.holderhub.net |
 | [`bytedav`](bytedav/compose.yaml) | Read-only WebDAV of the bb-media dataset (Apache httpd) | bytedav.holderhub.net |
-| [`cloudflareddns`](cloudflareddns/compose.yaml) | nexus.holderhub.net's A and AAAA records, kept at the home connection's addresses | Nothing reaches it |
+| [`cloudflareddns`](cloudflareddns/compose.yaml) | docker-gpu.holderhub.net's A and AAAA records, kept at the home connection's addresses | Nothing reaches it |
 | [`ha`](ha/compose.yaml) | Home Assistant | ha.holderhub.net |
 | [`immich`](immich/compose.yaml) | Immich: photos and videos | immich.holderhub.net |
 | [`ipvalet`](ipvalet/compose.yaml) | ip-valet's admin dashboard, which signs people in with authentik, and its UniFi worker (the router's allow lists) | ipvalet-admin.holderhub.net |

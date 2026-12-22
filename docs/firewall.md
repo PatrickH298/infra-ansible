@@ -15,7 +15,7 @@ addresses are not static and are not used between them.
 | Pi | 10.10.40.45 | Runs Ansible; nothing connects to it but people |
 | Panda | 10.10.10.2 | Technitium DNS for Nexus and Pi; on several VLANs, this is the address Ansible and DNS use |
 | Nexus | 10.10.40.10 | Proxmox VE, on the management network (10.10.40.0/24); its VMs are on their own VLANs |
-| docker-gpu | 10.10.10.10 | Nexus's Docker VM: the stacks in stacks/nexus; `nexus.holderhub.net` is the home connection's public address (cloudflareddns). Not in the inventory until it exists |
+| docker-gpu | 10.10.10.10 | Nexus's Docker VM: the stacks in stacks/nexus; `docker-gpu.holderhub.net` is the home connection's public address (cloudflareddns). Not in the inventory until it exists |
 | Authentik | 18.217.128.50 | Lightsail VM; its firewall is Terraform in cloud-infra |
 | Bytebandit | 3.150.102.119 | Lightsail VM; same |
 

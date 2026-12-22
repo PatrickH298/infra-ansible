@@ -1,4 +1,4 @@
-# cloudflareddns: keeps nexus.holderhub.net's A and AAAA records at the home
+# cloudflareddns: keeps docker-gpu.holderhub.net's A and AAAA records at the home
 # connection's public addresses, through Cloudflare's API, every 5 minutes.
 #
 # The Cloudflare token comes from the vault: infra-ansible writes it to
@@ -32,7 +32,7 @@ services:
     environment:
       - API_KEY_FILE=/run/secrets/api_key
       - ZONE=holderhub.net
-      - SUBDOMAIN=nexus
+      - SUBDOMAIN=docker-gpu
       - PROXIED=false
 
   cloudflareddnsaaaa:
@@ -40,7 +40,7 @@ services:
     environment:
       - API_KEY_FILE=/run/secrets/api_key
       - ZONE=holderhub.net
-      - SUBDOMAIN=nexus
+      - SUBDOMAIN=docker-gpu
       - PROXIED=false
       - RRTYPE=AAAA
 
