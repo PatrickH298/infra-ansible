@@ -14,7 +14,7 @@ defaults:
 jobs:
   compose:
     name: Compose config
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -28,7 +28,7 @@ jobs:
 
   smoke:
     name: Smoke test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
