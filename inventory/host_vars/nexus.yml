@@ -23,7 +23,7 @@ pve_unlock_roots:
   - hddpool/encrypted-parent
 
 # 91 GiB of RAM: 16 GiB for the ARC, about 4 GiB for Proxmox, the rest for
-# the VMs, whose memory is pinned by the B580's passthrough.
+# the VMs (docker-gpu's 16 GiB is pinned by the B580's passthrough).
 pve_zfs_arc_max: 17179869184
 
 # The Arc B580 (03:00.0) and its audio (04:00.0), each alone in its IOMMU
@@ -62,9 +62,11 @@ pve_vms:
       bios: ovmf
       cpu: host
       cores: 12
-      # 64 GiB, pinned by the passthrough: no ballooning.
-      memory: 65536
-      balloon: 0
+      # 16 GiB, all pinned by the passthrough, so it can never shrink. The
+      # balloon device, at the same size, only reports the guest's own memory
+      # use to Proxmox's summary.
+      memory: 16384
+      balloon: 16384
       scsihw: virtio-scsi-single
       hostpci0: "0000:03:00.0,pcie=1"
       hostpci1: "0000:04:00.0,pcie=1"

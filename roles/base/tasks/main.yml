@@ -89,3 +89,61 @@
         name: vm.swappiness
         value: "10"
         sysctl_file: /etc/sysctl.d/60-swappiness.conf
+
+# Swapped-out pages stay in RAM, compressed, instead of going to a disk: a
+# host short of memory slows down a little instead of killing a process.
+- name: Compressed swap in RAM (zram)
+  when: base_zram_size | length > 0
+  block:
+    - name: Refuse zram beside a swap file
+      ansible.builtin.assert:
+        that: base_swap_size_mb | int == 0
+        fail_msg: "base_zram_size and base_swap_size_mb: choose one."
+        quiet: true
+
+    - name: Install zram-generator
+      ansible.builtin.apt:
+        name: systemd-zram-generator
+        state: present
+      register: base_zram_package
+
+    - name: Size the zram device
+      ansible.builtin.copy:
+        dest: /etc/systemd/zram-generator.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible (roles/base).
+          [zram0]
+          zram-size = {{ base_zram_size }}
+          compression-algorithm = zstd
+      register: base_zram_conf
+
+    # A new size takes effect when the device is made again: its swapped-out
+    # pages move back to RAM first. Check mode installs nothing to start.
+    - name: Make the zram device again with its new size
+      ansible.builtin.systemd_service:
+        name: systemd-zram-setup@zram0.service
+        state: restarted
+        daemon_reload: true
+      when:
+        - base_zram_conf is changed
+        - not (ansible_check_mode and base_zram_package is changed)
+
+    - name: Turn the zram swap on
+      ansible.builtin.systemd_service:
+        name: dev-zram0.swap
+        state: started
+        daemon_reload: "{{ base_zram_package is changed }}"
+      when: not (ansible_check_mode and base_zram_package is changed)
+
+    # 100 weighs swapping out against dropping file cache equally: a page in
+    # zram comes back from RAM. The kernel's sysctl/vm.rst allows more than
+    # 100 for zram; 100 is the cautious end, for a VM whose files come back
+    # quickly too, from its host's cache.
+    - name: Let the kernel swap to zram as readily as it drops file cache
+      ansible.posix.sysctl:
+        name: vm.swappiness
+        value: "100"
+        sysctl_file: /etc/sysctl.d/60-swappiness.conf

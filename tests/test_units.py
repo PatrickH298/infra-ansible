@@ -624,8 +624,10 @@ class PveVms(unittest.TestCase):
 
     def test_docker_gpu(self):
         vm = {v["name"]: v for v in self.nexus_vms()}["docker-gpu"]
-        self.assertEqual(vm["options"]["memory"], 65536)
-        self.assertEqual(vm["options"]["balloon"], 0)
+        # Pinned by the passthrough: the balloon device only reports, at the
+        # VM's own size, and never shrinks it.
+        self.assertEqual(vm["options"]["memory"], 16384)
+        self.assertEqual(vm["options"]["balloon"], vm["options"]["memory"])
         self.assertEqual({vm["options"]["hostpci0"], vm["options"]["hostpci1"]},
                          {"0000:03:00.0,pcie=1", "0000:04:00.0,pcie=1"})
 

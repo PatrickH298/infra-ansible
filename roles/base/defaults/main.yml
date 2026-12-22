@@ -7,6 +7,11 @@ base_manage_hostname: false
 base_cloud_init: false
 # Size of /swapfile in MiB; 0 for no swap file.
 base_swap_size_mb: 0
+# Compressed swap in RAM (zram, systemd-zram-generator): the device's size as
+# zram-generator.conf(5) writes it, in MiB of uncompressed pages, such as
+# "ram / 2". It takes memory only for what is swapped out, compressed (zstd,
+# often to a third). Empty for none. Not with a swap file.
+base_zram_size: ""
 base_packages:
   - ca-certificates
   - curl
