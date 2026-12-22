@@ -40,7 +40,7 @@ IP addresses are fine here.
 | --- | --- |
 | `inventory/hosts.yml` | The hosts and their addresses |
 | `inventory/group_vars/`, `host_vars/` | Settings: maintenance order, stacks per host, backups |
-| `playbooks/` | `daily`, `sync`, `sync-stacks`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`; `fetch` and `check`, which infra-run runs first |
+| `playbooks/` | `daily`, `sync`, `sync-stacks`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`, `pve-cycle`; `fetch` and `check`, which infra-run runs first |
 | `roles/` | `base`, `data_disk`, `docker`, `pve`, `users`, `sshd`, `heartbeat`, `nut`, `borg`, `zfs`, `upgrade`, `stacks`, `control` |
 | `bin/infra-run` | What Pi runs: order, dependencies, notifications ([Runs](#runs)) |
 | `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
@@ -130,6 +130,7 @@ infra-run stacks-down panda    # stop every stack on one host
 infra-run stacks-up panda      # start them again and check their health
 infra-run stacks-down docker-gpu --stack immich   # only that stack (repeat --stack for more)
 infra-run stacks-restart docker-gpu --stack immich   # new containers for that stack, then the health check
+infra-run pve-cycle nexus      # reboot Nexus with its VMs: stacks down, reboot, unlock, stacks up
 infra-run status               # how the last runs went
 infra-run notify-test          # a test Pushover and healthchecks.io pings
 ```
@@ -166,8 +167,9 @@ change. It takes `--check` like a sync, and for docker-gpu it snapshots
 first too.
 
 **Reboot a host by hand**: `infra-run stacks-down <host>`, reboot (on Pi,
-unlock it over SSH through dropbear; on Nexus, stop docker-gpu's stacks first
-and run `sudo nexus-unlock` after), then `infra-run stacks-up <host>`.
+unlock it over SSH through dropbear), then `infra-run stacks-up <host>`.
+Nexus and docker-gpu reboot together, with `infra-run pve-cycle nexus`
+([Rebooting Nexus](#rebooting-nexus)).
 `stacks-down` and `stacks-up` only stop and start what is deployed; they never
 change it. `stacks-up` names a stack that was never deployed on the host,
 and checks the health of the others only. With `--stack`, they act on those stacks alone: to roll back one
@@ -193,7 +195,7 @@ every repository while Panda's DNS is still up. Then each host in turn:
    snapshot on Nexus instead;
 5. **upgrade** every package from every repository (`apt full-upgrade`,
    `autoremove --purge`, `autoclean`), then **reboot** if an update asks for
-   it (never docker-gpu, Nexus or Pi);
+   it (never docker-gpu, Nexus or Pi: a Pushover says when one needs it);
 6. **start** every stack, first first, and wait until each is healthy;
 7. **health**: every container healthy (one-shot containers exited 0). On
    Panda, Pi also asks Technitium a DNS query;
@@ -293,7 +295,7 @@ sets what the installer leaves to you:
 - the VMs (`pve_vms`): Ansible creates a missing VM, stopped, with its disks,
   NICs and CD drive (`create`), and puts its other options back on every run
   (`options`). It never changes a disk or a NIC once the VM exists, and never
-  starts, stops or removes a VM. A change to a running VM's memory or devices
+  starts, stops or removes a VM outside the reboot cycle. A change to a running VM's memory or devices
   waits for its next start. The guest OS is installed by hand, from an ISO in
   the CD drive (`ide2`);
 - the guard hookscript: before a VM with `requires_mounts` starts, it checks
@@ -321,7 +323,8 @@ At boot, `nexus-unlock.service` asks Tang every 30 seconds until it answers,
 when `/etc/nexus-unlock/passphrase.jwe` exists. That file is made by hand
 (`clevis encrypt tang`) and never passes through Ansible; without it, the
 service leaves the unlock to you. The other encryption roots in the pools keep
-their own passphrases and are unlocked by hand. Ansible never reboots Nexus.
+their own passphrases and are unlocked by hand. The daily run never reboots
+Nexus ([Rebooting Nexus](#rebooting-nexus)).
 
 **The UPS.** A CyberPower PR1500LCDRT2U on Nexus's USB. `roles/nut` (where
 `nut_enabled` is true) runs NUT: its `usbhid-ups` driver, `upsd` for Nexus
@@ -344,6 +347,35 @@ is logged in; nothing sends a Pushover. To see the UPS:
 ```bash
 ssh admin@10.10.40.10 upsc ups@127.0.0.1   # every reading; ups.status OL is on mains power
 ```
+
+### Rebooting Nexus
+
+docker-gpu never reboots alone, because the B580 may not come back after a
+restart of its VM alone. Nexus reboots with its VMs instead, and the B580
+starts on freshly reset hardware, as at first boot. The daily run reboots
+neither: a Pushover says when an update on either needs it. Then, on Pi:
+
+```bash
+infra-run pve-cycle nexus
+```
+
+1. **stacks-down** on each VM in the inventory whose `vm_host` is nexus
+   (docker-gpu), last first;
+2. **shutdown**: each running VM shut down cleanly (`qm shutdown`, through its
+   guest agent), the last to start first. One that takes longer than
+   `pve_cycle_shutdown_timeout` (10 minutes) stops the cycle before the
+   reboot: the VMs already shut down start again, and so do their stacks;
+3. **reboot** Nexus;
+4. **unlock**: the cycle waits up to an hour while you unlock it
+   (`ssh -t admin@10.10.40.10 sudo nexus-unlock`; Tang does it alone once set
+   up). nexus-unlock starts the VMs set to start at boot;
+5. **start**: each of those VMs running again, its guest agent answering, and
+   docker-gpu answering on SSH;
+6. **stacks-up** on each VM in the inventory, first first, with the health
+   check.
+
+If the cycle stops after the reboot, it says what to run once Nexus is
+unlocked: `infra-run stacks-up docker-gpu`.
 
 ## Nexus storage
 
@@ -387,8 +419,8 @@ Two sets of ZFS snapshots, both recursive, configured in
   `/mnt/backup/<dataset>/@`: the path stays the same every night, so Borg
   skips unchanged files. `@` can never be part of a dataset name, so these
   paths cannot collide.
-- Ansible never reboots Nexus: its data waits for `nexus-unlock`
-  ([Nexus: Proxmox VE](#nexus-proxmox-ve)).
+- The daily run never reboots Nexus: its data waits for `nexus-unlock`
+  ([Rebooting Nexus](#rebooting-nexus)).
 
 Each stack's named volumes are binds to datasets of its own, under
 `nvmepool/encrypted-parent/docker-volumes/<stack>`, and to

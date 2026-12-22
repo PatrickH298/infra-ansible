@@ -13,8 +13,8 @@ America/New_York and by hand:
 | --- | --- | --- |
 | authentik, bytebandit | Lightsail VMs | Terraform in cloud-infra creates them; `playbooks/setup.yml` configures them from scratch; state on the data disk at `/srv` |
 | panda | Technitium DNS, public stacks | Nexus and Pi resolve through it |
-| nexus | Proxmox VE (`roles/pve`), at 10.10.40.10: the ZFS pools and the VMs | Unencrypted system SSD; the encrypted datasets wait for `nexus-unlock` after a boot; never rebooted by Ansible |
-| docker-gpu | Nexus's Docker VM, at 10.10.10.10, with the Arc B580: the stacks in stacks/nexus (Vaultwarden, Immich, Home Assistant…) and the private stacks | Its datasets are Nexus's, shared in by virtiofs: `storage_host: nexus` runs zfs, the snapshots and Borg there; never rebooted by Ansible |
+| nexus | Proxmox VE (`roles/pve`), at 10.10.40.10: the ZFS pools and the VMs | Unencrypted system SSD; the encrypted datasets wait for `nexus-unlock` after a boot; rebooted only with its VMs, by `infra-run pve-cycle nexus` |
+| docker-gpu | Nexus's Docker VM, at 10.10.10.10, with the Arc B580: the stacks in stacks/nexus (Vaultwarden, Immich, Home Assistant…) and the private stacks | Its datasets are Nexus's, shared in by virtiofs: `storage_host: nexus` runs zfs, the snapshots and Borg there; never rebooted alone: only with Nexus (`vm_host`) |
 | pi | The control node | Manages itself with `ansible_connection: local`; encrypted root, never rebooted by Ansible |
 
 Related repositories:
@@ -61,11 +61,14 @@ Related repositories:
   rescue). A host that becomes unreachable skips the rescue (Ansible runs
   none for it): infra-run runs `stacks-up` on it instead (`recover_stacks`).
   A failed Borg backup skips the upgrade but is not a host failure.
-- **Reboots.** Nexus and Pi are never rebooted by Ansible: each needs its
+- **Reboots.** The daily run never reboots Nexus or Pi: each needs its
   unlock passphrase, over SSH (`maintenance_unlock_over_ssh`). A control node
   without one may reboot itself, only at the end of the daily run
   (`maintenance_reboot_last`), and only when its inventory entry uses
-  `ansible_connection: local`.
+  `ansible_connection: local`. A VM never reboots alone: its Proxmox VE host
+  (`vm_host`) reboots with all its VMs, in the reboot cycle
+  (`infra-run pve-cycle`, by hand while the unlock needs you), which stops
+  the VMs' stacks first and waits for the unlock.
 - **Check mode stays safe and useful.** Commands that change something are
   skipped in check mode. Read-only commands whose output later tasks need set
   `check_mode: false`. `infra-run daily --check <host>` is how a host at home
@@ -85,7 +88,7 @@ Related repositories:
 | Path | What |
 | --- | --- |
 | `inventory/` | Hosts, `maintenance_order` and dependencies (`group_vars/all.yml`), each host's stacks and settings (`host_vars/`) |
-| `playbooks/` | `daily`, `sync`, `sync-stacks`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`; `fetch` and `check`, which run first; shared task files in `playbooks/tasks/` |
+| `playbooks/` | `daily`, `sync`, `sync-stacks`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`, `pve-cycle`; `fetch` and `check`, which run first; shared task files in `playbooks/tasks/` |
 | `playbooks/group_vars/all.yml` | Defaults every playbook needs: paths, `users_logins` |
 | `roles/` | One concern each. `stacks` is used step by step with `tasks_from` (validate, prepare, pull, down, up, health, changes, remove, datasets, mounts) |
 | `bin/infra-run` | What Pi runs. Python, stdlib plus `python3-yaml` and `python3-cryptography` from apt; runs outside the venv it manages |

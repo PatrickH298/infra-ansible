@@ -1,0 +1,10 @@
+# One VM of cycle_down.yml.
+
+- name: Shut down VM {{ pve_cycle_vmid }}
+  ansible.builtin.command:
+    argv: [qm, shutdown, "{{ pve_cycle_vmid }}", --timeout, "{{ pve_cycle_shutdown_timeout }}"]
+  changed_when: true
+
+- name: Note that it is off, VM {{ pve_cycle_vmid }}
+  ansible.builtin.set_fact:
+    pve_cycle_shut: "{{ pve_cycle_shut | default([]) + [pve_cycle_vmid] }}"

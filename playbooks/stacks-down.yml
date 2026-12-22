@@ -3,8 +3,11 @@
 # answering while Nexus restarts. Stacks no longer listed are left alone too.
 #
 #   infra-run stacks-down <host>
-#   (reboot; on Nexus, unlock it over SSH)
+#   (reboot; on Pi, unlock it over SSH)
 #   infra-run stacks-up <host>
+#
+# Nexus and docker-gpu reboot together: infra-run pve-cycle nexus runs this
+# on docker-gpu, then playbooks/pve-cycle.yml, then stacks-up.
 #
 # With --stack (stacks_only), only those stacks: to roll back one stack's
 # datasets on Nexus, for example.

@@ -61,10 +61,23 @@ pve_node: "{{ ansible_facts['hostname'] }}"
 #                    wait for its next start (Proxmox's pending changes).
 #   requires_mounts  host paths that must be mounts before the VM starts:
 #                    the guard hookscript refuses the start otherwise.
-# Ansible never starts, stops or removes a VM. The guest OS is installed by
-# hand, from an ISO in the CD drive.
+# Ansible never starts, stops or removes a VM, except to shut the running ones
+# down for the reboot cycle (playbooks/pve-cycle.yml). The guest OS is
+# installed by hand, from an ISO in the CD drive.
 pve_vms: []
 
 # Where the guard hookscript lives: a storage with the snippets content type.
 pve_guard_storage: local
 pve_guard_storage_dir: /var/lib/vz
+
+# --- The reboot cycle (playbooks/pve-cycle.yml, infra-run pve-cycle) ----------------
+# How long each VM may take to shut down. One that takes longer fails the
+# cycle before the host reboots.
+pve_cycle_shutdown_timeout: 600
+# How long the host may take to come back from its reboot.
+pve_cycle_reboot_timeout: 1200
+# How long the cycle waits for the unlock: Tang, or you over SSH.
+pve_cycle_unlock_timeout: 3600
+# After the unlock: how long the VMs may take to run again, their guest
+# agents to answer, and the inventory's VMs to answer on SSH.
+pve_cycle_start_timeout: 600
