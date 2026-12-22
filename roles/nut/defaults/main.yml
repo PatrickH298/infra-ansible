@@ -1,0 +1,36 @@
+# NUT (Network UPS Tools), where nut_enabled is true: the driver for a UPS on
+# this host, upsd for this host only, and upsmon, which shuts the host down
+# when the UPS's battery runs low. On Proxmox VE, the shutdown stops the VMs
+# first.
+nut_enabled: false
+
+# The UPS: its name in NUT (upsc ups@127.0.0.1), its driver and the driver's
+# port. usbhid-ups with port auto finds a USB UPS.
+nut_ups_name: ups
+nut_ups_driver: usbhid-ups
+nut_ups_port: auto
+# More of the UPS's settings in ups.conf (the driver's man page lists them):
+# name: "value", or name: true for a flag. Values are strings, quoted: an
+# unquoted 0764 is an octal number in YAML.
+nut_ups_options: {}
+
+# Low battery, which shuts the host down: less than this runtime (seconds) or
+# this charge (percent) left, whichever comes first. The driver works it out
+# from the UPS's own readings (ignorelb) instead of waiting for the UPS's
+# low-battery signal, which often leaves too little time for the VMs and the
+# pools.
+nut_low_runtime: 600
+nut_low_charge: 50
+
+# After the host halts, tell the UPS to turn its outlets off, and on again
+# once mains power is back, so that the host boots by itself (its firmware
+# must power on after a power loss). Everything else on the UPS loses power
+# too.
+nut_killpower: true
+# If mains power came back while the host shut down, some UPSes ignore that
+# command and the host would stay off: it waits this long (sleep's syntax),
+# then reboots.
+nut_poweroff_wait: 5m
+
+# What upsmon runs to shut the host down.
+nut_shutdown_command: /sbin/shutdown -h +0

@@ -40,6 +40,11 @@
   ansible.builtin.include_role:
     name: heartbeat
 
+- name: The UPS (NUT)
+  ansible.builtin.include_role:
+    name: nut
+  when: nut_enabled | default(false)
+
 # A host with nothing worth keeping (backup_method: none) has no Borg repository and
 # no Borg secrets in the vault. A VM whose datasets are its host's
 # (storage_host) has its snapshots taken and its Borg run there: both roles

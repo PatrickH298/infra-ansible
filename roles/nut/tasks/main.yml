@@ -1,0 +1,152 @@
+# NUT for a UPS on this host: the driver reads it, upsd serves it to this host
+# only, and upsmon shuts the host down when its battery runs low
+# (defaults/main.yml has the thresholds). upsmon logs in to upsd with a
+# password made on the host, which never leaves it.
+
+- name: Check the settings
+  ansible.builtin.assert:
+    quiet: true
+    that:
+      # The driver's systemd unit is named after it (nut-driver@<name>).
+      - nut_ups_name is string and nut_ups_name is match('^[a-z0-9-]+$')
+      - nut_ups_driver is string and nut_ups_driver is match('^[a-z0-9_-]+$')
+      - nut_ups_port is string and nut_ups_port is not search('["\\\\\n]')
+      - nut_ups_options.keys() | select('match', '^[a-z][a-z0-9_.]*$') | list | length == nut_ups_options | length
+      - nut_ups_options.values() | reject('string') | reject('boolean') | list | length == 0
+      - nut_ups_options.values() | select('string') | select('search', '["\\\\\n]') | list | length == 0
+      - nut_low_runtime | int > 0
+      - nut_low_charge | int > 0 and nut_low_charge | int < 100
+      - nut_poweroff_wait is string and nut_poweroff_wait is match('^[0-9]+[smhd]?$')
+      - nut_shutdown_command is string and nut_shutdown_command is not search('["\\\\\n]')
+    fail_msg: >-
+      nut_ups_name must be lower-case letters, digits and dashes, nut_ups_driver a driver's name,
+      nut_ups_options names with string or true/false values, nut_low_runtime seconds, nut_low_charge
+      a percentage, nut_poweroff_wait sleep's syntax (5m), and no value may hold a double quote, a
+      backslash or a line break.
+
+- name: Install NUT
+  ansible.builtin.apt:
+    name:
+      - nut-server
+      - nut-client
+    state: present
+  register: nut_packages
+
+# In check mode, on a host without NUT yet, /etc/nut and the nut group do not
+# exist: only the real run can write the settings and start NUT.
+- name: Set up NUT
+  when: not (ansible_check_mode and nut_packages is changed)
+  block:
+    - name: Make upsmon's password, once
+      ansible.builtin.copy:
+        dest: /etc/nut/upsmon.password
+        content: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) }}"
+        force: false
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      diff: false
+      register: nut_password_file
+
+    # In check mode a password that would be made does not exist yet.
+    - name: Read upsmon's password
+      ansible.builtin.slurp:
+        src: /etc/nut/upsmon.password
+      register: nut_password_read
+      no_log: true
+      when: not (ansible_check_mode and nut_password_file is changed)
+
+    - name: Write NUT's settings
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "/etc/nut/{{ item }}"
+        owner: root
+        group: nut
+        mode: "0640"
+      loop:
+        - nut.conf
+        - ups.conf
+        - upsd.conf
+      register: nut_conf
+
+    - name: Write the logins upsd accepts and upsmon uses
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "/etc/nut/{{ item }}"
+        owner: root
+        group: nut
+        mode: "0640"
+      vars:
+        nut_password: "{{ nut_password_read.content | default('') | b64decode }}"
+      loop:
+        - upsd.users
+        - upsmon.conf
+      register: nut_logins
+      no_log: true
+      diff: false
+
+    - name: Note which settings changed
+      ansible.builtin.set_fact:
+        nut_changed: >-
+          {{ (nut_conf.results + nut_logins.results) | selectattr('changed') | map(attribute='item') | list }}
+
+    # The enumerator turns each UPS in ups.conf into a nut-driver@<name>
+    # unit, and restarts a driver whose settings changed.
+    - name: Apply the UPS's settings to its driver
+      ansible.builtin.systemd_service:
+        name: nut-driver-enumerator.service
+        state: restarted
+      when: "'ups.conf' in nut_changed"
+
+    # In check mode, a UPS new in ups.conf has no unit yet.
+    - name: Start the driver
+      ansible.builtin.systemd_service:
+        name: "nut-driver@{{ nut_ups_name }}.service"
+        state: started
+        enabled: true
+      when: not (ansible_check_mode and 'ups.conf' in nut_changed)
+
+    - name: Start upsd, or restart it with new settings
+      ansible.builtin.systemd_service:
+        name: nut-server.service
+        state: "{{ 'restarted' if nut_changed | intersect(['ups.conf', 'upsd.conf', 'upsd.users']) else 'started' }}"
+        enabled: true
+
+    - name: Start upsmon, or restart it with new settings
+      ansible.builtin.systemd_service:
+        name: nut-monitor.service
+        state: "{{ 'restarted' if nut_changed | intersect(['nut.conf', 'upsmon.conf']) else 'started' }}"
+        enabled: true
+
+    - name: Start NUT at boot
+      ansible.builtin.systemd_service:
+        name: nut.target
+        enabled: true
+
+    # A UPS that is unplugged, or a login upsd refuses, would leave the host
+    # unprotected without a word: the run fails instead. upsc -c lists the
+    # clients logged in, upsmon among them.
+    - name: Check that the UPS answers and upsmon watches it
+      ansible.builtin.command:
+        argv: [upsc, -c, "{{ nut_ups_name }}@127.0.0.1"]
+      register: nut_clients
+      changed_when: false
+      check_mode: false
+      retries: 12
+      delay: 5
+      until: nut_clients.rc == 0 and '127.0.0.1' in nut_clients.stdout_lines
+      when: not ansible_check_mode or nut_changed | length == 0
+
+    - name: Read the UPS's status
+      ansible.builtin.command:
+        argv: [upsc, "{{ nut_ups_name }}@127.0.0.1", ups.status]
+      register: nut_status
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode or nut_changed | length == 0
+
+    - name: Say how the UPS is
+      ansible.builtin.debug:
+        msg: "{{ nut_ups_name }}: {{ nut_status.stdout | trim }} (OL is on mains power, OB on battery, LB low battery)"
+      when: nut_status.stdout is defined
