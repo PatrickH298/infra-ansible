@@ -24,7 +24,7 @@ concurrency:
 jobs:
   changes:
     name: What changed
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -56,7 +56,7 @@ jobs:
 
   lint:
     name: Lint and checks
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -135,7 +135,7 @@ jobs:
     name: End-to-end (Debian 13 containers)
     needs: changes
     if: needs.changes.outputs.ansible == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -156,7 +156,7 @@ jobs:
     name: ZFS snapshot helper
     needs: changes
     if: needs.changes.outputs.ansible == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -231,7 +231,7 @@ jobs:
     name: CI passed
     if: always()
     needs: [changes, lint, end-to-end, zfs, authentik, ip-valet, nexus, panda, traefik-crowdsec, traefik-internal]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
     steps:

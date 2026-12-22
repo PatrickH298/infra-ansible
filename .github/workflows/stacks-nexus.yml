@@ -14,7 +14,7 @@ defaults:
 jobs:
   compose:
     name: Compose config
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -31,7 +31,7 @@ jobs:
   # need authentik, Cloudflare or ip-valet's API (ci/smoke-test.sh).
   smoke:
     name: Smoke test (${{ matrix.stack }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     permissions:
       contents: read
