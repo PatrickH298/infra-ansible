@@ -304,11 +304,14 @@ sets what the installer leaves to you:
   write into;
 - `nexus-unlock` and its service.
 
-docker-gpu is VM 100: 64 GiB of RAM, 12 cores, the B580 and its audio, a
+docker-gpu is VM 100: 16 GiB of RAM, 12 cores, the B580 and its audio, a
 128 GiB system disk on `nvmepool/guests`, an 800 GiB disk on the scratch pool
 (which the guest encrypts itself), and the shares `nexus-nvme` and
 `nexus-hdd`, on VLAN 2. Ansible installs the QEMU guest agent in it
-(`base_qemu_guest_agent`), through which Proxmox shuts it down.
+(`base_qemu_guest_agent`), through which Proxmox shuts it down. Proxmox shows
+its memory use through the balloon device, which never shrinks it: the B580's
+passthrough pins all 16 GiB. In the guest, zram adds up to 8 GiB of compressed
+swap in RAM (`base_zram_size`).
 
 **Unlocking after a boot.** `nexus-unlock` loads the key of each encryption
 root in `pve_unlock_roots` (all with nvmepool's passphrase), mounts the

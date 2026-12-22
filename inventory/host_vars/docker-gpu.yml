@@ -313,6 +313,10 @@ stacks:
       - path: /srv/secrets/cloudflareddns/api_key
         content: "{{ vault_cloudflare_ddns_token }}"
 
+# 16 GiB of RAM (pve_vms in host_vars/nexus.yml), and up to 8 GiB of pages
+# swapped out to zram, compressed, before anything runs out of memory.
+base_zram_size: ram / 2
+
 # Docker's own networks stay out of 172.18.0.0/16, where each network that
 # needs static addresses gets a /24 of its own: the default bridge is
 # 172.19.0.0/24, and every other network Docker makes is a /24 from
