@@ -44,10 +44,14 @@
           ansible.builtin.set_fact:
             infra_step: health
 
+        # Only the stacks it started: one never deployed here has nothing to
+        # wait for (infra-run's recovery of a host lost in its first run).
         - name: Health check
           ansible.builtin.include_role:
             name: stacks
             tasks_from: health
+          vars:
+            stacks_health_names: "{{ stacks_starting | default([]) }}"
           when: docker_enabled | default(true)
 
         - name: Done

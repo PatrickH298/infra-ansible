@@ -28,6 +28,15 @@
   ansible.builtin.set_fact:
     stacks_starting: "{{ stacks_present.results | selectattr('stat.exists') | map(attribute='item') | list }}"
 
+- name: Say which stacks are not deployed here
+  ansible.builtin.debug:
+    msg: >-
+      Not deployed on {{ inventory_hostname }}, so not started: {{ stacks_undeployed | join(', ') }}. The daily
+      run or a sync deploys them.
+  vars:
+    stacks_undeployed: "{{ stacks_present.results | rejectattr('stat.exists') | map(attribute='item') | list }}"
+  when: stacks_undeployed | length > 0
+
 # A stack whose filesystem is not mounted (mounts.yml) is not started: the
 # others are, then this step fails and names it. The stage step's check does
 # not cover stacks up, stacks restart, or a reboot since the stage.

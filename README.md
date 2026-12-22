@@ -169,7 +169,8 @@ first too.
 unlock it over SSH through dropbear; on Nexus, stop docker-gpu's stacks first
 and run `sudo nexus-unlock` after), then `infra-run stacks-up <host>`.
 `stacks-down` and `stacks-up` only stop and start what is deployed; they never
-change it. With `--stack`, they act on those stacks alone: to roll back one
+change it. `stacks-up` names a stack that was never deployed on the host,
+and checks the health of the others only. With `--stack`, they act on those stacks alone: to roll back one
 stack's datasets on Nexus ([Nexus storage](#nexus-storage)).
 
 **Restart a stack**: `infra-run stacks-restart <host> --stack <name>` gives
@@ -217,7 +218,8 @@ When something fails:
   host it cannot reach. Ansible first tries a failed or stalled connection
   twice more (`retries` in `ansible.cfg`). If the host is still lost, infra-run
   waits a minute and runs `stacks-up` on it, which starts what is deployed
-  and leaves running stacks alone. The Pushover says whether that worked; the
+  and leaves running stacks alone. On a host taken over fresh, lost in its
+  first run, nothing is deployed yet: it starts nothing and waits for nothing. The Pushover says whether that worked; the
   host still counts as failed, so the hosts that depend on it are skipped.
 
 ## Notifications and logs
