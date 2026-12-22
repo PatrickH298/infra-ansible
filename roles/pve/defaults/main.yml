@@ -47,3 +47,24 @@ pve_unlock_roots: []
 # The Proxmox node's name: the short hostname the installer set, which Ansible
 # never changes at home (roles/base).
 pve_node: "{{ ansible_facts['hostname'] }}"
+
+# --- VMs ---------------------------------------------------------------------------
+# The VMs on this host. Each entry:
+#   vmid, name       the VM's id and name
+#   create           qm options given once, when Ansible creates the missing
+#                    VM: its disks, NICs and drives (efidisk0, scsi0, net0,
+#                    ide2…). Never applied again, so Ansible never touches a
+#                    disk or a NIC that exists.
+#   options          every other qm option (memory, cores, hostpci0,
+#                    virtiofs0, onboot…): set at creation, then put back on
+#                    every run if they differ. A change to a running VM may
+#                    wait for its next start (Proxmox's pending changes).
+#   requires_mounts  host paths that must be mounts before the VM starts:
+#                    the guard hookscript refuses the start otherwise.
+# Ansible never starts, stops or removes a VM. The guest OS is installed by
+# hand, from an ISO in the CD drive.
+pve_vms: []
+
+# Where the guard hookscript lives: a storage with the snippets content type.
+pve_guard_storage: local
+pve_guard_storage_dir: /var/lib/vz
