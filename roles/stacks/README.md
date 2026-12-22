@@ -189,7 +189,7 @@ On a VM whose datasets are its host's (`storage_host` in its inventory:
 docker-gpu's is Nexus), zfs runs on that host: the list, the checks and
 `zfs create`. The VM sees the datasets through shares mounted at the same
 paths, so `dirs` are made in the VM. Before that, the VM checks that it sees
-each dataset as a mount of its own (`findmnt --target <path>/.`). If it does
+each dataset as a mount of its own (`stat --format %m <path>/.`). If it does
 not, the run stops before anything is stopped: a stack would write into the
 directory beneath the dataset.
 
