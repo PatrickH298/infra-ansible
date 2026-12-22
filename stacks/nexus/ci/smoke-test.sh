@@ -53,11 +53,10 @@ declare -A dir_owner=(
   [/mnt/nvmepool/encrypted-parent/docker-volumes/paperless/media]=6952:6952
   [/mnt/hddpool/encrypted-parent/group-replicated/suwayomi/downloads]=24185:24185
   [/mnt/nvmepool/encrypted-parent/docker-volumes/syncthing/config/]=24183:24183
-  [/mnt/nvmepool/encrypted-parent/docker-volumes/minecraft/data]=24186:24186
 )
 
 # Seconds `up --wait` may take, as the inventory's wait_timeout.
-declare -A wait_timeout=([immich]=900 [paperless]=900 [ha]=600 [minecraft]=900)
+declare -A wait_timeout=([immich]=900 [paperless]=900 [ha]=600)
 
 # Stacks another stack needs running first: its network, its API. Started
 # before it, without checks of their own.
@@ -352,12 +351,6 @@ specific_checks() { # <stack>
       if grep -qF 'running under a user (6952:6952)' <<<"$log" && ! grep -qF 'Mapping UID' <<<"$log"; then
         ok "paperless: starts as 6952:6952, with no uid mapping"
       else fail "paperless: did not start rootless as 6952:6952"; fi ;;
-    minecraft)
-      # The server writes its world and settings as its uid (UID, GID).
-      local owner
-      owner=$("${sudo[@]}" stat -c %u:%g /mnt/nvmepool/encrypted-parent/docker-volumes/minecraft/data/server.properties || true)
-      if [ "$owner" = 24186:24186 ]; then ok "minecraft: its settings are on the data dataset, owned by 24186:24186"
-      else fail "minecraft: its settings on the data dataset are owned by '$owner', not 24186:24186"; fi ;;
     uptime-kuma)
       # Uptime Kuma reaches the socket proxy by its old container name, and
       # the proxy reads the Docker API with the docker group's gid.

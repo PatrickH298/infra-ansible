@@ -19,7 +19,6 @@ Nexus's private stacks are in infra-private.
 | [`ipvalet`](ipvalet/compose.yaml) | ip-valet's admin dashboard, which signs people in with authentik, and its UniFi worker (the router's allow lists) | ipvalet-admin.holderhub.net |
 | [`komga`](komga/compose.yaml) | Komga: comics, manga and books, from bb-media and its own replicated dataset | read.holderhub.net |
 | [`librespeed`](librespeed/compose.yaml) | LibreSpeed: the LAN speed test | speed.holderhub.net |
-| [`minecraft`](minecraft/compose.yaml) | Minecraft (Better Create Aeronautics modpack) | Port 25565, from the internet |
 | [`paperless`](paperless/compose.yaml) | Paperless-ngx: documents, with authentik sign-in | paperless.holderhub.net |
 | [`step-ca`](step-ca/compose.yaml) | The holderhub certificate authority (Smallstep step-ca) | step.holderhub.net:9000, LAN only |
 | [`suwayomi`](suwayomi/compose.yaml) | Suwayomi: manga reader and downloader, behind authentik | suwayomi.holderhub.net |
@@ -148,15 +147,14 @@ one per stack.
 **No image update merges itself**; only CI tooling does. Major updates wait for
 approval on the dependency dashboard.
 
-- **Updates wait 3 days** after their release, so a broken release is
-  usually replaced before it reaches a pull request. Only Docker Hub tells
-  Renovate when an image was published, and a tag pushed there again starts
-  the 3 days again: the Minecraft server's `latest`, rebuilt often, can take
-  longer. Images on GHCR, lscr.io and codeberg.org have no date. Renovate 42
-  and later would hold them back for good, under *Pending Status Checks* on
-  the dependency dashboard; `minimumReleaseAgeBehaviour: timestamp-optional`
-  has Renovate propose them as soon as it finds them instead. To wait on
-  one, leave its pull request open.
+- **Updates wait 3 days** after their release, so a broken release is usually
+  replaced before it reaches a pull request. Only Docker Hub tells Renovate
+  when an image was published, and a tag pushed there again starts the 3 days
+  again. Images on GHCR, lscr.io and codeberg.org have no date. Renovate 42 and
+  later would hold them back for good, under *Pending Status Checks* on the
+  dependency dashboard; `minimumReleaseAgeBehaviour: timestamp-optional` has
+  Renovate propose them as soon as it finds them instead. To wait on one, leave
+  its pull request open.
 - **Renovate pushes its branches with git**, not through GitHub's API
   (`platformCommit: disabled`). This repository's commit IDs are SHA-256.
   Renovate's API path reads them with a pattern made for 40-character IDs,
@@ -167,8 +165,7 @@ approval on the dependency dashboard.
   GitHub. Remove the setting once Renovate reads SHA-256 IDs there.
 - **Images with no version tag for what Nexus runs** are pinned by digest on
   their moving tag (`latest`, or `main` for ip-valet): Baïkal, LibreSpeed,
-  cloudflare-ddns, the Minecraft server and ip-valet. Each new digest is a
-  pull request.
+  cloudflare-ddns and ip-valet. Each new digest is a pull request.
 - **Immich's server and machine learning** move together; its database image
   only by hand, with Immich's release notes.
 - **Postgres** never jumps a major version: that needs a dump and restore.
@@ -220,8 +217,7 @@ there for the whole repository.
   only Nexus reaches (authentik, Cloudflare with a real token, ip-valet's API
   and the router) and are checked statically only:
   authentik-proxy-outpost, cloudflareddns and ipvalet. Where a runner lacks
-  Nexus's hardware, `ci/overlays/<stack>.yaml` takes it out (GPU, disks), and
-  Minecraft runs a plain server instead of the modpack.
+  Nexus's hardware, `ci/overlays/<stack>.yaml` takes it out (GPU, disks).
 
 Locally, with Docker, on a disposable machine only (the smoke test writes
 under `/mnt` and `/srv/secrets`, and refuses where `/mnt/nvmepool` is not its

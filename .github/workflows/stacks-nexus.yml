@@ -47,7 +47,6 @@ jobs:
           - immich
           - komga
           - librespeed
-          - minecraft
           - paperless
           - step-ca
           - suwayomi

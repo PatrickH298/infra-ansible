@@ -129,8 +129,10 @@ Related repositories:
   - 24180: Traefik (stacks/traefik-internal, on Panda and Nexus);
   - 24181: wol-relay (Panda);
   - 24182: Forgejo's runner (the runner, retired): not to be reused;
-  - 24183: Syncthing, 24184: step-ca, 24185: suwayomi, 24186: Minecraft,
-    24187: the authentik proxy outpost (Nexus, stacks/nexus);
+  - 24183: Syncthing, 24184: step-ca, 24185: suwayomi, 24187: the authentik
+    proxy outpost (Nexus, stacks/nexus);
+  - 24186: Minecraft (Nexus, retired): its dataset still holds files it
+    owns, so not to be reused;
   - 24188: a private stack on Nexus (infra-private names it);
   - 20728: Forgejo (Nexus, retired), which it ran as before infra-ansible:
     its dataset still holds files it owns, so not to be reused;

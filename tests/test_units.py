@@ -287,7 +287,7 @@ class HostKeys(unittest.TestCase):
 class ServiceUids(unittest.TestCase):
     # AGENTS.md, "Service uids": these Nexus stacks run as uids of their own
     # (stacks/nexus's compose files), so their dirs and secrets belong to them.
-    NEXUS = {"syncthing": 24183, "step-ca": 24184, "suwayomi": 24185, "minecraft": 24186}
+    NEXUS = {"syncthing": 24183, "step-ca": 24184, "suwayomi": 24185}
 
     def nexus_stacks(self):
         import yaml
