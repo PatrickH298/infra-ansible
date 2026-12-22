@@ -36,9 +36,10 @@ pve_unlock_roots:
   - nvmepool
   - hddpool/encrypted-parent
 
-# 91 GiB of RAM: 16 GiB for the ARC, about 4 GiB for Proxmox, the rest for
-# the VMs (docker-gpu's 16 GiB is pinned by the B580's passthrough).
-pve_zfs_arc_max: 17179869184
+# 91 GiB of RAM: 32 GiB for the ARC, about 4 GiB for Proxmox, 16 GiB for
+# docker-gpu (pinned by the B580's passthrough), and about 39 GiB kept free
+# for the VMs to come. Lower the ARC before a new VM needs that room.
+pve_zfs_arc_max: 34359738368
 
 # The Arc B580 (03:00.0) and its audio (04:00.0), each alone in its IOMMU
 # group, for docker-gpu. The host keeps the Ryzen's Radeon for its console.
