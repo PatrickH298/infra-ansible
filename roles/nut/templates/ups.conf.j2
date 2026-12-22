@@ -1,0 +1,19 @@
+# Managed by Ansible (roles/nut).
+maxretry = 3
+
+[{{ nut_ups_name }}]
+  driver = {{ nut_ups_driver }}
+  port = "{{ nut_ups_port }}"
+  # Low battery is worked out here, from the UPS's runtime and charge, instead
+  # of the UPS's own signal: upsmon shuts the host down at whichever comes
+  # first. The driver refuses to start if the UPS reports neither.
+  ignorelb
+  override.battery.runtime.low = {{ nut_low_runtime | int }}
+  override.battery.charge.low = {{ nut_low_charge | int }}
+{% for key, value in nut_ups_options | dictsort %}
+{% if value is string %}
+  {{ key }} = "{{ value }}"
+{% elif value %}
+  {{ key }}
+{% endif %}
+{% endfor %}

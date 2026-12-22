@@ -332,6 +332,10 @@ docker_daemon_extra:
 # restart of the VM alone. Pushover says when an update needs a reboot.
 maintenance_reboot: false
 
+# Nexus shuts the VM down through the agent (its agent option), when Nexus
+# shuts down: for a reboot, or on the UPS's low battery.
+base_qemu_guest_agent: true
+
 # Its datasets are Nexus's: zfs runs there (the stacks' datasets, the
 # snapshots below), and so does Borg, with the settings in this file and
 # infra-private's host_vars/docker-gpu.

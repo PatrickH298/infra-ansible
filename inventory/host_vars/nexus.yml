@@ -16,6 +16,20 @@ backup_method: none
 maintenance_reboot: false
 maintenance_unlock_over_ssh: true
 
+# The UPS, a CyberPower PR1500LCDRT2U on Nexus's USB (roles/nut): on low
+# battery, Nexus shuts down, Proxmox shutting docker-gpu down first, and the
+# UPS then turns its outlets off until mains power is back.
+nut_enabled: true
+nut_ups_options:
+  vendorid: "0764"
+  productid: "0601"
+  desc: CyberPower PR1500LCDRT2U
+  # The outlets go off a minute after Nexus halts. CyberPower counts both in
+  # whole minutes, rounded down, and ondelay must be the longer
+  # (usbhid-ups(8)).
+  offdelay: "60"
+  ondelay: "120"
+
 # All with the same passphrase (nvmepool's). The other encryption roots in
 # the pools keep their own passphrases and are unlocked by hand.
 pve_unlock_roots:

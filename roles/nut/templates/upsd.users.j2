@@ -1,0 +1,6 @@
+# Managed by Ansible (roles/nut).
+# upsmon's login. As primary, it may tell upsd that the host is shutting down
+# (the forced-shutdown flag).
+[upsmon]
+  password = "{{ nut_password }}"
+  upsmon primary
