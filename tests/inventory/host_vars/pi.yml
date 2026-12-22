@@ -7,3 +7,9 @@ maintenance_reboot_last: true
 borg_paths:
   - "{{ control_home }}/.config/infra"
   - "{{ control_home }}/.ssh"
+# The UPS role, with NUT's dummy driver reading a file in place of a UPS
+# (tests/run.sh writes and changes it), and a shutdown that leaves a mark.
+nut_enabled: true
+nut_ups_driver: dummy-ups
+nut_ups_port: /etc/nut-test/ups.dev
+nut_shutdown_command: touch /run/nut-test-shutdown

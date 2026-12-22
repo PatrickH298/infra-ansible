@@ -695,6 +695,37 @@ class PveGuard(unittest.TestCase):
         self.assertEqual(self.run_guard(101, "pre-start").returncode, 0)
 
 
+class Nut(unittest.TestCase):
+    def test_upsmon_password_never_reaches_the_log(self):
+        # upsmon's password is made on the host and never leaves it: every
+        # task that reads or writes it hides its values and its diff.
+        import yaml
+
+        def tasks(items):
+            for task in items:
+                yield from tasks(task["block"]) if "block" in task else [task]
+
+        found = []
+        for task in tasks(yaml.safe_load((REPO / "roles/nut/tasks/main.yml").read_text())):
+            if "password" not in yaml.safe_dump({k: v for k, v in task.items() if k != "name"}):
+                continue
+            found.append(task["name"])
+            self.assertIs(task.get("no_log"), True, task["name"])
+            if "ansible.builtin.copy" in task or "ansible.builtin.template" in task:
+                self.assertIs(task.get("diff"), False, task["name"])
+        self.assertEqual(len(found), 3, found)
+
+    def test_nexus_options_are_strings(self):
+        # An unquoted 0764 would be an octal number: the role refuses it.
+        import yaml
+
+        nexus = yaml.safe_load((REPO / "inventory/host_vars/nexus.yml").read_text())
+        self.assertTrue(nexus["nut_enabled"])
+        options = nexus["nut_ups_options"]
+        self.assertEqual((options["vendorid"], options["productid"]), ("0764", "0601"))
+        self.assertTrue(all(isinstance(v, (str, bool)) for v in options.values()), options)
+
+
 class CiChanges(unittest.TestCase):
     """ci/changes.sh: which CI jobs a pull request's paths need."""
 

@@ -1,0 +1,9 @@
+# Managed by Ansible (roles/nut).
+# The UPS is on this host, and only this host watches it.
+MODE=standalone
+{% if nut_killpower %}
+# After the UPS is told to power off (nutshutdown, the last step of a
+# shutdown): if mains power came back meanwhile and the UPS ignores the
+# command, the host reboots after this wait instead of staying off.
+POWEROFF_WAIT={{ nut_poweroff_wait }}
+{% endif %}

@@ -41,7 +41,7 @@ IP addresses are fine here.
 | `inventory/hosts.yml` | The hosts and their addresses |
 | `inventory/group_vars/`, `host_vars/` | Settings: maintenance order, stacks per host, backups |
 | `playbooks/` | `daily`, `sync`, `sync-stacks`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`; `fetch` and `check`, which infra-run runs first |
-| `roles/` | `base`, `data_disk`, `docker`, `pve`, `users`, `sshd`, `heartbeat`, `borg`, `zfs`, `upgrade`, `stacks`, `control` |
+| `roles/` | `base`, `data_disk`, `docker`, `pve`, `users`, `sshd`, `heartbeat`, `nut`, `borg`, `zfs`, `upgrade`, `stacks`, `control` |
 | `bin/infra-run` | What Pi runs: order, dependencies, notifications ([Runs](#runs)) |
 | `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
 | `bootstrap/first-login.sh` | Creates the `admin` and `ansible` users on a host Ansible does not manage yet |
@@ -305,7 +305,8 @@ sets what the installer leaves to you:
 docker-gpu is VM 100: 64 GiB of RAM, 12 cores, the B580 and its audio, a
 128 GiB system disk on `nvmepool/guests`, an 800 GiB disk on the scratch pool
 (which the guest encrypts itself), and the shares `nexus-nvme` and
-`nexus-hdd`, on VLAN 2.
+`nexus-hdd`, on VLAN 2. Ansible installs the QEMU guest agent in it
+(`base_qemu_guest_agent`), through which Proxmox shuts it down.
 
 **Unlocking after a boot.** `nexus-unlock` loads the key of each encryption
 root in `pve_unlock_roots` (all with nvmepool's passphrase), mounts the
@@ -321,6 +322,28 @@ when `/etc/nexus-unlock/passphrase.jwe` exists. That file is made by hand
 (`clevis encrypt tang`) and never passes through Ansible; without it, the
 service leaves the unlock to you. The other encryption roots in the pools keep
 their own passphrases and are unlocked by hand. Ansible never reboots Nexus.
+
+**The UPS.** A CyberPower PR1500LCDRT2U on Nexus's USB. `roles/nut` (where
+`nut_enabled` is true) runs NUT: its `usbhid-ups` driver, `upsd` for Nexus
+only (127.0.0.1), and `upsmon`, which logs in to `upsd` with a password made
+on Nexus that never leaves it. When the UPS is on battery with less than 10
+minutes or 50% left (`nut_low_runtime`, `nut_low_charge`), whichever comes
+first, `upsmon` shuts Nexus down, and Proxmox shuts docker-gpu down first,
+through its guest agent (`base_qemu_guest_agent`). The driver works low
+battery out itself (`ignorelb`): this UPS series signals it at 5 minutes or
+35% left by default, little margin for an older battery. At the very end of
+that shutdown, the UPS is told to turn its outlets off, a minute later, and on
+again once mains power is back (`nut_killpower`), so Nexus boots by itself and
+waits for the unlock. For that, its firmware must power it on after a power
+loss. Everything else on the UPS loses power at the same moment.
+
+Every run checks that the UPS answers and that `upsmon` is logged in, and
+fails otherwise. `upsmon` writes to the journal and to the terminals of whoever
+is logged in; nothing sends a Pushover. To see the UPS:
+
+```bash
+ssh admin@10.10.40.10 upsc ups@127.0.0.1   # every reading; ups.status OL is on mains power
+```
 
 ## Nexus storage
 
