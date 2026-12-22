@@ -48,8 +48,8 @@ services:
       - ./htpasswd:/usr/local/apache2/conf/htpasswd:ro
 
 volumes:
-  # The bb-media dataset itself, shared with komga and beszel's agent and made
-  # by hand. Read-only here.
+  # The bb-media dataset itself, shared with komga and made by hand. Read-only
+  # here.
   bb-media:
     driver: local
     driver_opts:

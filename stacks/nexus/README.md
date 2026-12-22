@@ -9,10 +9,9 @@ Nexus's private stacks are in infra-private.
 
 | Stack | What | Reached at |
 | --- | --- | --- |
-| [`alert`](alert/compose.yaml) | Gotify: the notifications Beszel and Uptime Kuma send | alert.holderhub.net |
+| [`alert`](alert/compose.yaml) | Gotify: the notifications Uptime Kuma sends | alert.holderhub.net |
 | [`authentik-proxy-outpost`](authentik-proxy-outpost/compose.yaml) | authentik's proxy outpost, behind Traefik's `authentik@file` | Traefik only |
 | [`baikal`](baikal/compose.yaml) | Baïkal: CalDAV and CardDAV | baikal.holderhub.net |
-| [`beszel`](beszel/compose.yaml) | Beszel's hub, and its agent on Nexus (host, disks, ZFS, containers) | beszel.holderhub.net |
 | [`bytedav`](bytedav/compose.yaml) | Read-only WebDAV of the bb-media dataset (Apache httpd) | bytedav.holderhub.net |
 | [`cloudflareddns`](cloudflareddns/compose.yaml) | docker-gpu.holderhub.net's A and AAAA records, kept at the home connection's addresses | Nothing reaches it |
 | [`ha`](ha/compose.yaml) | Home Assistant | ha.holderhub.net |

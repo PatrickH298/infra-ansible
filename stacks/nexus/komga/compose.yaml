@@ -52,8 +52,7 @@ volumes:
       type: none
       o: bind
       device: /mnt/nvmepool/encrypted-parent/docker-volumes/komga/data
-  # The bb-media dataset itself, shared with bytedav and beszel's agent and
-  # made by hand.
+  # The bb-media dataset itself, shared with bytedav and made by hand.
   komga-manga:
     driver: local
     driver_opts:

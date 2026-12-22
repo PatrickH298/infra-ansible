@@ -15,8 +15,8 @@
 # its stacks and their vault entries.
 #
 # Order: Traefik creates every traefik-<app> network; the authentik outpost
-# serves Traefik's authentik@file; alert creates alert-apps, which beszel
-# and uptime-kuma join.
+# serves Traefik's authentik@file; alert creates alert-apps, which
+# uptime-kuma joins.
 stacks:
   - name: traefik
     src: stacks/traefik-internal
@@ -248,21 +248,6 @@ stacks:
     datasets:
       - name: nvmepool/encrypted-parent/docker-volumes/uptime-kuma
         dirs: [data]
-
-  - name: beszel
-    src: stacks/nexus/beszel
-    datasets:
-      - name: nvmepool/encrypted-parent/docker-volumes/beszel
-        dirs: [data, agent-data, socket]
-    shared_datasets:
-      # The agent reports the HDD pool's space through this directory.
-      - name: hddpool/encrypted-parent/bb-media
-        dirs: [.beszel]
-    # And the scratch disk's, through this one.
-    mounts: [/mnt/scratch]
-    host_dirs:
-      - path: /mnt/scratch/.beszel
-        mode: "0755"
 
   - name: step-ca
     src: stacks/nexus/step-ca
