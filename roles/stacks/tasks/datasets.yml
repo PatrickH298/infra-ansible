@@ -116,12 +116,14 @@
           {%- endfor -%}
           {{ mps }}
 
-    # A share shows each dataset inside it as a mount of its own once
-    # something enters it, which the trailing /. does. Seen as a plain
-    # directory, it is a dataset the share does not bring in.
+    # A share (virtiofs) shows each dataset inside it as an automount, which
+    # mounts once something steps into it: stat on <path>/. does, and %m names
+    # the mount it lands on. findmnt would not do: it resolves <path>/. to
+    # <path>, never steps in, and names the share. Seen as a plain directory,
+    # it is a dataset the share does not bring in.
     - name: Check that this VM sees each dataset as its own mount
       ansible.builtin.command:
-        argv: [findmnt, --noheadings, --output, TARGET, --target, "{{ item }}/."]
+        argv: [stat, --format, "%m", "{{ item }}/."]
       loop: >-
         {{ (stacks_own_datasets + stacks_shared_datasets) | map(attribute='name') | unique
            | select('in', stacks_dataset_mountpoints) | map('extract', stacks_dataset_mountpoints) | list }}
