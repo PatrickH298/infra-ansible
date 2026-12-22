@@ -396,6 +396,21 @@ infra_run stacks-up panda || fail "stacks-up"
 [[ $(running panda web) -ge 1 ]] || fail "panda's stacks not started"
 pass "stacks-down/up acted on panda alone"
 
+step "Stacks up passes over a stack never deployed"
+# A VM taken over fresh has nothing deployed: when Pi loses it in its first
+# daily run, infra-run's stacks-up has nothing to start, and must not wait
+# for the health of stacks that are not there.
+infra_run stacks-down panda || fail "stacks-down"
+on panda mv /opt/stacks/web /opt/stacks/web.away
+infra_run stacks-up panda >"$TEST_WORK/undeployed.log" 2>&1 || fail "stacks-up failed with web never deployed"
+grep -q 'Not deployed on panda, so not started: web' "$TEST_WORK/undeployed.log" \
+  || fail "stacks-up did not say that web is not deployed"
+grep -A3 "Check each stack's containers" "$TEST_WORK/undeployed.log" | grep -q 'item=web' && fail "stacks-up checked the health of web, which is not deployed"
+on panda mv /opt/stacks/web.away /opt/stacks/web
+infra_run stacks-up panda || fail "stacks-up with web back"
+[[ $(running panda web) -ge 1 ]] || fail "panda's stacks not started"
+pass "stacks-up named the stack never deployed, and waited for none"
+
 step "Stacks down and up for one stack only"
 infra_run stacks-down authentik --stack web || fail "stacks-down --stack"
 (($(running authentik web) == 0)) || fail "web still running"

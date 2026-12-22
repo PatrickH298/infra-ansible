@@ -3,6 +3,10 @@
 #
 # Not in check mode: a check starts no stack, so it would wait for stacks the
 # real run starts, such as the stacks stopped before a takeover.
+#
+# stacks_health_names narrows it to the stacks there are: stacks up passes
+# the ones it found deployed, so a host with none yet (a VM taken over fresh,
+# whose first daily run was lost) is not waited for, stack after stack.
 
 - name: Leave the health check to the real run
   ansible.builtin.debug:
@@ -14,7 +18,7 @@
 - name: Check each stack's containers
   ansible.builtin.command:
     argv: [docker, compose, --project-name, "{{ item }}", ps, --all, --format, json]
-  loop: "{{ stacks_selected }}"
+  loop: "{{ stacks_health_names | default(stacks_selected) }}"
   register: stacks_ps
   changed_when: false
   check_mode: false
