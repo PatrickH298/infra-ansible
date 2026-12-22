@@ -15,7 +15,7 @@ addresses are not static and are not used between them.
 | Pi | 10.10.40.45 | Runs Ansible; nothing connects to it but people |
 | Panda | 10.10.10.2 | Technitium DNS for Nexus and Pi; on several VLANs, this is the address Ansible and DNS use |
 | Nexus | 10.10.40.10 | Proxmox VE, on the management network (10.10.40.0/24); its VMs are on their own VLANs |
-| docker-gpu | 10.10.10.10 | Nexus's Docker VM: the stacks in stacks/nexus; `nexus.holderhub.net` is the home connection's public address (cloudflareddns). Not in the inventory until it exists |
+| docker-gpu | 10.10.10.10 | Nexus's Docker VM: the stacks in stacks/nexus; `docker-gpu.holderhub.net` is the home connection's public address (cloudflareddns). Its snapshots and Borg run on Nexus |
 | Authentik | 18.217.128.50 | Lightsail VM; its firewall is Terraform in cloud-infra |
 | Bytebandit | 3.150.102.119 | Lightsail VM; same |
 
@@ -29,7 +29,7 @@ addresses are not static and are not used between them.
 | Nexus, docker-gpu | Panda | UDP and TCP 53 | Their DNS. docker-gpu shares Panda's subnet (10.10.10.0/24): only if the firewall filters inside it |
 | Pi | Internet | TCP 443 | GitHub (this repository, ssh-pubkeys, any stack repository), PyPI and Ansible Galaxy (Ansible itself), Pushover, healthchecks.io |
 | Pi | GitHub (github.com) | TCP 22 | infra-private, over SSH with its deploy key: pulls, and pushes vault edits |
-| Pi, Panda, Nexus | Internet | TCP 23 | Borg, to each host's Storage Box sub-account |
+| Pi, Panda, Nexus | Internet | TCP 23 | Borg, to each host's Storage Box sub-account (Nexus: docker-gpu's) |
 | Pi, Panda, Nexus, docker-gpu | Internet | TCP 80 and 443 | Package updates (Debian, Docker, Raspberry Pi OS, Proxmox VE's `download.proxmox.com`), container images, the healthchecks.io heartbeat; on Panda and docker-gpu, also Traefik's certificate (Let's Encrypt, and Cloudflare's API for DNS-01); on docker-gpu, the services its stacks use (below) |
 | Panda | Its usual resolver | UDP and TCP 53 | Panda resolves through the router, not itself |
 | Panda | Internet, any address | UDP and TCP 53 | Technitium resolves recursively: it asks the root and authoritative servers itself. Traefik also checks its DNS-01 records at 1.1.1.1 and 1.0.0.1 |

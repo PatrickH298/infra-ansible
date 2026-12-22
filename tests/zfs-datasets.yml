@@ -1,8 +1,10 @@
 # The stacks role's dataset step (roles/stacks/tasks/datasets.yml) against
 # tests/zfs.sh's pools, on this machine. tests/zfs.sh runs it, before and
-# after setting up what it checks.
+# after setting up what it checks; as a VM too, with zfs_test_host and an
+# inventory that gives it a storage_host (both this machine), and with
+# zfs_test_dataset as the stack's new dataset.
 - name: A stack's datasets
-  hosts: localhost
+  hosts: "{{ zfs_test_host | default('localhost') }}"
   connection: local
   gather_facts: false
   vars:
@@ -12,7 +14,7 @@
         repo: file:///unused
         datasets:
           # New: created, with its property, and its directories.
-          - name: zt-nvme/enc/vols/app
+          - name: "{{ zfs_test_dataset | default('zt-nvme/enc/vols/app') }}"
             properties:
               recordsize: 16K
             dirs:

@@ -12,6 +12,16 @@ stacks_wait_timeout: 600
 # Seconds each container gets to stop cleanly before it is killed.
 stacks_stop_timeout: 120
 
+# Filesystems every stack on this host needs, checked like each stack's own
+# mounts (README.md, "Other filesystems"): on a VM whose datasets are its
+# host's, the shares that bring them (docker-gpu: Nexus's virtiofs shares).
+stacks_host_mounts: []
+# storage_host, an inventory setting: the host that holds this host's
+# datasets (docker-gpu's is Nexus). zfs, sanoid and Borg run there for this
+# host, with this host's settings; playbooks/check.yml has the rules. Unset,
+# it is this host.
+stacks_storage_host: "{{ storage_host | default(inventory_hostname) }}"
+
 # The health check, after starting: every container running and healthy (or
 # finished successfully, for one-shot containers), retried this many times
 # this many seconds apart.

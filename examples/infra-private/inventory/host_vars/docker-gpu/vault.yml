@@ -1,0 +1,32 @@
+# EXAMPLE ONLY: encrypt with ansible-vault before committing real values.
+vault_heartbeat_url: https://hc-ping.com/replace-me
+vault_borg_passphrase: replace-me
+# The private key of this host's Storage Box sub-account (ed25519), used on
+# Nexus, where its Borg runs: the whole key file, as a block
+# (vault_borg_ssh_key: |, then the file indented).
+vault_borg_ssh_key: replace-me
+# docker-gpu's Traefik (stacks/traefik-internal): Cloudflare token for it only,
+# Zone / Zone / Read and Zone / DNS / Edit on holderhub.net.
+vault_cloudflare_dns_token: replace-me
+# stacks/nexus's stacks: its README.md, "The vault", says what each is.
+vault_authentik_outpost_token: replace-me
+vault_bytedav_htpasswd: |
+  user:$2y$05$replace-me
+vault_cloudflare_ddns_token: replace-me
+vault_immich_db_password: replace-me
+vault_ipvalet_dashboard_api_key: replace-me
+vault_ipvalet_dashboard_oidc_client_secret: replace-me
+# authentik group names, comma-separated, with no single quote in them.
+vault_ipvalet_dashboard_oidc_allowed_groups: replace-me
+vault_ipvalet_unifi_worker_key: replace-me
+vault_ipvalet_unifi_controller_key: replace-me
+# Paperless's database password is "paperless" until changed in the database.
+vault_paperless_db_password: replace-me
+vault_paperless_secret_key: replace-me
+# PAPERLESS_SOCIALACCOUNT_PROVIDERS: JSON with no single quote in it. Folded
+# (>-), its lines join into one, as the env file needs.
+vault_paperless_oidc_providers: >-
+  {"openid_connect": {"OAUTH_PKCE_ENABLED": true, "APPS": [{"provider_id": "authentik", "name": "authentik",
+  "client_id": "replace-me", "secret": "replace-me",
+  "settings": {"server_url": "https://auth.holderhub.net/application/o/paperless/.well-known/openid-configuration",
+  "fetch_userinfo": true}}], "SCOPE": ["openid", "profile", "email"]}}

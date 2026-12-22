@@ -3,7 +3,8 @@
 # file-backed pools shaped like Nexus's: an encrypted parent that is never
 # mounted, nested children, and a second pool. Then, with
 # ANSIBLE_PLAYBOOK set to an ansible-playbook command, the stacks role's
-# dataset step (tests/zfs-datasets.yml) and the zfs role (tests/zfs-role.yml),
+# dataset step (tests/zfs-datasets.yml), on this machine and as a VM whose
+# storage_host is this machine too, and the zfs role (tests/zfs-role.yml),
 # which installs sanoid on this machine and configures it for these pools.
 # Needs root and ZFS, on a disposable machine (CI runs it on the runner).
 set -Eeuo pipefail
@@ -115,6 +116,20 @@ if [[ -n ${ANSIBLE_PLAYBOOK:-} ]]; then
   [[ $(stat -c %a "$WORK/pools/nvme/enc/vols/existing/data") == 700 ]] || fail "an existing directory was changed"
   play 2>&1 | grep -q 'changed=0 ' || fail "a second run changed something"
   pass "own datasets created once, existing ones and shared ones left as they are"
+
+  # As a VM whose datasets are its storage_host's: zfs runs there, the
+  # directories are made here, and the VM checks that it sees each dataset as
+  # a mount. Both hosts are this machine.
+  printf '%s\n' 'vm ansible_connection=local storage_host=storage' 'storage ansible_connection=local' >"$WORK/vm-inventory"
+  vmplay() { ANSIBLE_CONFIG=$REPO/ansible.cfg $ANSIBLE_PLAYBOOK -i "$WORK/vm-inventory" -e zfs_test_host=vm \
+    -e zfs_test_dataset=zt-nvme/enc/vols/vmapp "$REPO/tests/zfs-datasets.yml" "$@"; }
+  vmplay --check >"$WORK/vm-check.log" 2>&1 || { cat "$WORK/vm-check.log"; fail "the dataset step on a VM, check mode"; }
+  grep -q 'Would create these datasets: zt-nvme/enc/vols/vmapp\.' "$WORK/vm-check.log" || fail "the VM's check did not list its new dataset"
+  vmplay >"$WORK/vm.log" 2>&1 || { cat "$WORK/vm.log"; fail "the dataset step on a VM"; }
+  grep -q 'changed: \[vm -> storage\]' "$WORK/vm.log" || fail "zfs create did not run on the storage host"
+  [[ -d $WORK/pools/nvme/enc/vols/vmapp/db ]] || fail "the VM's new dataset or its directories are missing"
+  grep -A3 'Check that this VM sees each dataset' "$WORK/vm.log" | grep -q '^ok: \[vm\]' || fail "the VM did not check its mounts"
+  pass "as a VM: zfs on the storage host, directories and the mount check in the VM"
 
   zfs destroy zt-nvme/enc/vols/app
   install -d "$WORK/pools/nvme/enc/vols/app" && echo stray >"$WORK/pools/nvme/enc/vols/app/stray"

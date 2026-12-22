@@ -9,6 +9,26 @@
     state: present
   register: borg_client_package
 
+# The SSH key and passphrase below must never land on an unencrypted disk.
+- name: Check that /etc/borg is its dataset, mounted
+  when: borg_config_dataset | length > 0
+  block:
+    - name: Read what is mounted on /etc/borg
+      ansible.builtin.command:
+        argv: [findmnt, --noheadings, --output, SOURCE, --mountpoint, /etc/borg]
+      register: borg_config_mount
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Refuse to write Borg's secrets anywhere else
+      ansible.builtin.assert:
+        quiet: true
+        that: borg_config_mount.stdout | trim == borg_config_dataset
+        fail_msg: >-
+          /etc/borg must be the dataset {{ borg_config_dataset }}, mounted: unlock first (sudo nexus-unlock).
+          Nothing was written.
+
 - name: Create /etc/borg
   ansible.builtin.file:
     path: /etc/borg
@@ -16,6 +36,15 @@
     owner: root
     group: root
     mode: "0700"
+
+- name: Create Borg's base directory, beside its settings
+  ansible.builtin.file:
+    path: /etc/borg/base
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: borg_config_dataset | length > 0
 
 - name: Install the Storage Box SSH key
   ansible.builtin.copy:
@@ -50,6 +79,9 @@
       BORG_RELOCATED_REPO_ACCESS_IS_OK=no
       BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=no
       BORG_HOSTNAME_IS_UNIQUE=yes
+      {% if borg_config_dataset | length > 0 %}
+      BORG_BASE_DIR=/etc/borg/base
+      {% endif %}
   register: borg_client_env
   no_log: true
   diff: false

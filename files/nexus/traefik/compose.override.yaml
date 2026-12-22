@@ -23,7 +23,6 @@ services:
       traefik-alert: {}
       traefik-authentik: {}
       traefik-baikal: {}
-      traefik-beszel: {}
       traefik-bytedav: {}
       traefik-ha:
         # Home Assistant's trusted_proxies.
@@ -50,9 +49,6 @@ networks:
     internal: true
   traefik-baikal:
     name: traefik-baikal
-    internal: true
-  traefik-beszel:
-    name: traefik-beszel
     internal: true
   traefik-bytedav:
     name: traefik-bytedav

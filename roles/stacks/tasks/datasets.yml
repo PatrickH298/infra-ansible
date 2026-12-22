@@ -7,6 +7,12 @@
 #                    exist and be mounted, or the run stops
 # The dirs listed inside either are created if missing and never changed
 # after. In check mode, the run lists the datasets it would create.
+#
+# On a VM whose datasets are its host's (storage_host), zfs runs there, and
+# the directories are made in the VM, at the same paths: its shares bring
+# the datasets in where the host mounts them. The VM must also see each
+# dataset as a mount of its own, or a stack would write into the directory
+# beneath it.
 
 - name: Note the stacks' datasets
   ansible.builtin.set_fact:
@@ -16,11 +22,12 @@
 - name: Datasets
   when: (stacks_own_datasets + stacks_shared_datasets) | length > 0
   block:
-    - name: Read the datasets on this host
+    - name: Read the datasets on the storage host
       ansible.builtin.command: zfs list -H -o name,mounted,mountpoint -t filesystem
       register: stacks_zfs_list
       changed_when: false
       check_mode: false
+      delegate_to: "{{ stacks_storage_host }}"
 
     - name: Note which exist, and which are mounted
       ansible.builtin.set_fact:
@@ -74,6 +81,7 @@
         label: "{{ item.name }}"
       changed_when: false
       check_mode: false
+      delegate_to: "{{ stacks_storage_host }}"
 
     - name: Create each new dataset
       ansible.builtin.command:
@@ -89,21 +97,44 @@
         label: "{{ item.name }}"
       register: stacks_zfs_created
       changed_when: true
+      delegate_to: "{{ stacks_storage_host }}"
 
     - name: Read their mountpoints
       ansible.builtin.command: zfs list -H -o name,mountpoint -t filesystem
       register: stacks_zfs_list_after
       changed_when: false
       check_mode: false
+      delegate_to: "{{ stacks_storage_host }}"
 
-    - name: Note the directories the stacks need inside their datasets
+    - name: Note each dataset's mountpoint
       ansible.builtin.set_fact:
-        stacks_dataset_dirs: >-
+        stacks_dataset_mountpoints: >-
           {%- set mps = {} -%}
           {%- for line in stacks_zfs_list_after.stdout_lines -%}
           {%- set f = line.split('\t') -%}
           {%- set _ = mps.update({f.0: f.1}) -%}
           {%- endfor -%}
+          {{ mps }}
+
+    # A share shows each dataset inside it as a mount of its own once
+    # something enters it, which the trailing /. does. Seen as a plain
+    # directory, it is a dataset the share does not bring in.
+    - name: Check that this VM sees each dataset as its own mount
+      ansible.builtin.command:
+        argv: [findmnt, --noheadings, --output, TARGET, --target, "{{ item }}/."]
+      loop: >-
+        {{ (stacks_own_datasets + stacks_shared_datasets) | map(attribute='name') | unique
+           | select('in', stacks_dataset_mountpoints) | map('extract', stacks_dataset_mountpoints) | list }}
+      register: stacks_vm_mounts
+      changed_when: false
+      check_mode: false
+      failed_when: stacks_vm_mounts.rc != 0 or stacks_vm_mounts.stdout | trim != item
+      when: stacks_storage_host != inventory_hostname
+
+    - name: Note the directories the stacks need inside their datasets
+      ansible.builtin.set_fact:
+        stacks_dataset_dirs: >-
+          {%- set mps = stacks_dataset_mountpoints -%}
           {%- set dirs = [] -%}
           {%- for ds in stacks_own_datasets + stacks_shared_datasets -%}
           {%- for d in ds.dirs | default([]) if ds.name in mps -%}

@@ -134,8 +134,6 @@ place() { # <stack>
       "${sudo[@]}" mkdir -p /mnt/hddpool/encrypted-parent/bb-media
       printf 'media\n' | "${sudo[@]}" tee /mnt/hddpool/encrypted-parent/bb-media/ci.txt >/dev/null
       "${sudo[@]}" chmod 0644 /mnt/hddpool/encrypted-parent/bb-media/ci.txt ;;
-    beszel)
-      "${sudo[@]}" mkdir -p /mnt/hddpool/encrypted-parent/bb-media/.beszel /mnt/scratch/.beszel ;;
     komga)
       # A book in the manga library (a CBZ is a zip of images), readable by
       # Komga's group as on Nexus.
@@ -267,7 +265,7 @@ specific_checks() { # <stack>
   local code
   case $1 in
     alert)
-      # Beszel and Uptime Kuma reach Gotify by its old container name.
+      # Uptime Kuma reaches Gotify by its old container name.
       code=$(docker run --rm --network alert-apps "$curl_image" -sS -o /dev/null -w '%{http_code}' --max-time 10 http://alert/health || true)
       if [ "$code" = 200 ]; then ok "alert: Gotify answers as \"alert\" on alert-apps"
       else fail "alert: Gotify as \"alert\" on alert-apps answered '$code'"; fi ;;
@@ -377,9 +375,6 @@ specific_checks() { # <stack>
         "SELECT current_setting('server_version_num')::int / 10000 || ' ' || extversion FROM pg_extension WHERE extname = 'vchord'" || true)
       if [[ $vchord == "19 "* ]]; then ok "immich: Postgres 19 runs, with vchord ${vchord#19 }"
       else fail "immich: expected Postgres 19 with vchord, got '$vchord'"; fi ;;
-    beszel)
-      if compose beszel exec -T beszel-agent test -S /beszel_socket/beszel.sock; then ok "beszel: the agent listens on the shared socket"
-      else fail "beszel: no agent socket"; fi ;;
   esac
 }
 

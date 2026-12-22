@@ -7,8 +7,8 @@ stacks: []
 docker_enabled: false
 pve_enabled: true
 
-# No backup of its own while the stacks move into docker-gpu: the snapshots
-# and Borg come back with the VM.
+# No backup of its own: docker-gpu's run takes the snapshots and runs Borg
+# here (its storage_host), with docker-gpu's settings.
 backup_method: none
 
 # The data waits for nexus-unlock (Tang, or the passphrase over SSH), so

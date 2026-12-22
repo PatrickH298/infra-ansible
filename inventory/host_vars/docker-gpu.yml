@@ -2,11 +2,8 @@
 # the Arc B580 passed through. It runs the internal Traefik, stacks/nexus's
 # public stacks, and the private stacks (private_stacks in infra-private,
 # which start after these). Its datasets stay on Nexus's pools, shared into
-# the VM at the same paths.
-#
-# Not in inventory/hosts.yml yet: no run reads this file until the VM exists
-# and is added there. Until then these stacks run nowhere, and nothing takes
-# the snapshots or Borg backups set below.
+# the VM at the same paths (virtiofs, in the VM's /etc/fstab): zfs, the
+# snapshots and Borg run on Nexus, its storage_host.
 #
 # Each stack keeps the Compose project name it ran under by hand, and binds
 # its named volumes into its own datasets (listed as they are named on
@@ -15,8 +12,8 @@
 # its stacks and their vault entries.
 #
 # Order: Traefik creates every traefik-<app> network; the authentik outpost
-# serves Traefik's authentik@file; alert creates alert-apps, which beszel
-# and uptime-kuma join.
+# serves Traefik's authentik@file; alert creates alert-apps, which
+# uptime-kuma joins.
 stacks:
   - name: traefik
     src: stacks/traefik-internal
@@ -249,21 +246,6 @@ stacks:
       - name: nvmepool/encrypted-parent/docker-volumes/uptime-kuma
         dirs: [data]
 
-  - name: beszel
-    src: stacks/nexus/beszel
-    datasets:
-      - name: nvmepool/encrypted-parent/docker-volumes/beszel
-        dirs: [data, agent-data, socket]
-    shared_datasets:
-      # The agent reports the HDD pool's space through this directory.
-      - name: hddpool/encrypted-parent/bb-media
-        dirs: [.beszel]
-    # And the scratch disk's, through this one.
-    mounts: [/mnt/scratch]
-    host_dirs:
-      - path: /mnt/scratch/.beszel
-        mode: "0755"
-
   - name: step-ca
     src: stacks/nexus/step-ca
     datasets:
@@ -326,7 +308,7 @@ stacks:
       - path: /srv/secrets/cloudflareddns
         mode: "0700"
     secrets:
-      # Nexus's DDNS only: Zone / Zone / Read and Zone / DNS / Edit on
+      # docker-gpu's DDNS only: Zone / Zone / Read and Zone / DNS / Edit on
       # holderhub.net.
       - path: /srv/secrets/cloudflareddns/api_key
         content: "{{ vault_cloudflare_ddns_token }}"
@@ -360,10 +342,37 @@ docker_daemon_extra:
 # restart of the VM alone. Pushover says when an update needs a reboot.
 maintenance_reboot: false
 
+# Its datasets are Nexus's: zfs runs there (the stacks' datasets, the
+# snapshots below), and so does Borg, with the settings in this file and
+# infra-private's host_vars/docker-gpu.
+storage_host: nexus
+
+# Nexus's encrypted data, shared into the VM, and the VM's own scratch disk
+# (LUKS, opened at boot with a key file on its system disk). Each run checks
+# them before it changes anything, and Docker never starts without them.
+stacks_host_mounts:
+  - /mnt/nvmepool/encrypted-parent
+  - /mnt/hddpool
+docker_requires_mounts:
+  - /mnt/nvmepool/encrypted-parent
+  - /mnt/hddpool
+  - /mnt/scratch
+
 # The stacks' data is backed up from ZFS snapshots instead of with its apps
 # stopped: the snapshot is taken while they are stopped, and Borg reads it
 # after they are back up.
 backup_method: zfs
+
+# Nexus's own disk is not encrypted: Borg's key, passphrase and cache stay on
+# this dataset, mounted on /etc/borg on Nexus (made by hand).
+borg_config_dataset: nvmepool/host-secrets
+# The archives keep the name they had when these stacks ran on Nexus itself,
+# so prune goes on counting the same 30.
+borg_archive_prefix: nexus
+# Off until the first backup from Nexus, made by hand (README.md, "A first
+# backup that takes days"): Borg's cache is new there, so that backup reads
+# every file again.
+borg_daily: false
 
 # Each stack's named volumes are binds to datasets of its own: under
 # nvmepool/encrypted-parent/docker-volumes/<stack> for its state, and on

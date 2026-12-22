@@ -42,7 +42,6 @@ jobs:
         stack:
           - alert
           - baikal
-          - beszel
           - bytedav
           - ha
           - immich

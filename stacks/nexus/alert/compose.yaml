@@ -1,6 +1,6 @@
-# alert: Gotify, the notification server at alert.holderhub.net. Beszel and
-# Uptime Kuma send their alerts to it over alert-apps, a network this stack
-# creates (so it starts before them in Nexus's inventory).
+# alert: Gotify, the notification server at alert.holderhub.net. Uptime Kuma
+# sends its alerts to it over alert-apps, a network this stack creates (so it
+# starts before Uptime Kuma in docker-gpu's inventory).
 
 services:
   gotify:

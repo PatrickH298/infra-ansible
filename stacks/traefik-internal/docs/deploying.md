@@ -169,7 +169,7 @@ getent group 24180
 | Path | Contents |
 | --- | --- |
 | `files/nexus/traefik/compose.private.yaml` | The networks of Nexus's private applications. Private: it names them. With none behind Traefik, `networks: {}` |
-| `inventory/host_vars/panda/vault.yml`, `inventory/host_vars/nexus/vault.yml` | `vault_cloudflare_dns_token`, each host's own (add it to the vault table in infra-private's README) |
+| `inventory/host_vars/panda/vault.yml`, `inventory/host_vars/docker-gpu/vault.yml` | `vault_cloudflare_dns_token`, each host's own (add it to the vault table in infra-private's README) |
 
 Make one Cloudflare token per host ([secrets/README.md](../secrets/README.md)),
 limited to the home connection's public addresses, and revoke the token the
