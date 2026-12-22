@@ -136,6 +136,80 @@ class InfraRunOrder(unittest.TestCase):
         self.assertIn("unlock over SSH", sent[0][1])
         self.assertNotIn("unlock", sent[1][1])
 
+    def test_a_vm_and_its_host_reboot_in_the_cycle(self):
+        # docker-gpu never reboots alone, and Nexus reboots with its VMs: both
+        # notices name the reboot cycle, which waits for Nexus's unlock.
+        sent = []
+        self.infra_run.pushover = lambda title, text, **kw: sent.append((title, text))
+        order = self.infra_run.maintenance_order()
+        base = {"status": "ok", "needs_reboot": True, "reboot_last": False}
+        self.infra_run.daily_notifications(order, dict(base, host="docker-gpu"))
+        self.infra_run.daily_notifications(order, dict(base, host="nexus", unlock_over_ssh=True))
+        self.assertEqual([t for t, _ in sent], ["docker-gpu needs a reboot", "nexus needs a reboot"])
+        for _, text in sent:
+            self.assertIn("infra-run pve-cycle nexus", text)
+            self.assertIn("unlock it over SSH", text)
+            self.assertNotIn("stacks-down", text)
+
+    def test_vm_guests(self):
+        self.assertEqual(self.infra_run.vm_guests("nexus"), ["docker-gpu"])
+        self.assertEqual(self.infra_run.vm_guests("panda"), [])
+        self.assertTrue(self.infra_run.host_setting("nexus", "pve_enabled"))
+        self.assertIsNone(self.infra_run.host_setting("no-such-host", "pve_enabled"))
+
+    def cycle(self, guests, fail=None):
+        """Runs pve_cycle with run_host faked: fail maps (playbook, host) to
+        the failed result's step. Returns the playbooks run, in order."""
+        import contextlib
+        import io
+
+        calls = []
+
+        def run_host(name, host, run_dir, extra=(), result_file=None):
+            calls.append(f"{name} {host}")
+            step = (fail or {}).get((name, host))
+            return {"host": host, "status": "failed" if step else "ok", "step": step or ""}
+
+        self.infra_run.run_host = run_host
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            rc = self.infra_run.pve_cycle("h", guests, Path("/nonexistent"))
+        return rc, calls, err.getvalue()
+
+    def test_cycle_stops_the_stacks_last_first_and_starts_them_first_first(self):
+        rc, calls, _ = self.cycle(["a", "b"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, ["stacks-down b", "stacks-down a", "pve-cycle h", "stacks-up a", "stacks-up b"])
+
+    def test_cycle_never_reboots_after_a_failed_stop(self):
+        rc, calls, _ = self.cycle(["a", "b"], fail={("stacks-down", "a"): "stop"})
+        self.assertEqual(rc, 1)
+        self.assertEqual(calls, ["stacks-down b", "stacks-down a", "stacks-up a", "stacks-up b"])
+
+    def test_cycle_failed_before_the_reboot_starts_the_stacks_again(self):
+        for step in ("shutdown", "connect"):
+            rc, calls, _ = self.cycle(["a"], fail={("pve-cycle", "h"): step})
+            self.assertEqual(rc, 1)
+            self.assertEqual(calls, ["stacks-down a", "pve-cycle h", "stacks-up a"])
+
+    def test_cycle_failed_before_the_unlock_says_what_to_run(self):
+        for step in ("reboot", "unlock"):
+            rc, calls, err = self.cycle(["a"], fail={("pve-cycle", "h"): step})
+            self.assertEqual(rc, 1)
+            self.assertEqual(calls, ["stacks-down a", "pve-cycle h"])
+            self.assertIn("infra-run stacks-up a", err)
+
+    def test_cycle_failed_after_the_unlock_still_starts_the_stacks(self):
+        # A VM that did not come back fails the cycle's last step: the
+        # others' stacks still start.
+        rc, calls, _ = self.cycle(["a", "b"], fail={("pve-cycle", "h"): "start"})
+        self.assertEqual(rc, 1)
+        self.assertEqual(calls[-2:], ["stacks-up a", "stacks-up b"])
+
+    def test_cycle_reports_a_stack_that_did_not_come_back(self):
+        rc, calls, _ = self.cycle(["a", "b"], fail={("stacks-up", "a"): "health"})
+        self.assertEqual(rc, 1)
+        self.assertEqual(calls[-2:], ["stacks-up a", "stacks-up b"])
+
     def test_unreachable_notice_says_whether_the_stacks_run(self):
         # A host lost during the daily run may have its stacks stopped:
         # infra-run starts them again (recover_stacks), and the Pushover says
@@ -663,6 +737,33 @@ class PveVms(unittest.TestCase):
         self.assertEqual(pve.pve_vm_changes(want, have), {})
         self.assertEqual(pve.pve_vm_changes({**want, "memory": 32768}, have), {"memory": 32768})
         self.assertEqual(pve.pve_vm_changes({**want, "onboot": 1}, have), {"onboot": 1})
+
+
+    def test_shutdown_order(self):
+        # The reverse of Proxmox's start order: order=1 (dns, say) starts
+        # first and stops last; a VM with no order starts after those with
+        # one; one made by hand stops first.
+        vms = [
+            {"vmid": 100, "name": "docker-gpu", "options": {"startup": "order=2"}},
+            {"vmid": 101, "name": "dns", "options": {"startup": "order=1,up=30"}},
+            {"vmid": 102, "name": "spare", "options": {}},
+        ]
+        self.assertEqual(pve.pve_shutdown_order(vms, [100, 101, 102, 150]), [150, 102, 100, 101])
+        self.assertEqual(pve.pve_shutdown_order(vms, ["101"]), [101])
+        self.assertEqual(pve.pve_shutdown_order(vms, []), [])
+
+    def test_vmids_on(self):
+        vms = [
+            {"vmid": 100, "name": "a", "options": {"agent": "enabled=1", "onboot": 1}},
+            {"vmid": 101, "name": "b", "options": {"agent": 1, "onboot": True}},
+            {"vmid": 102, "name": "c", "options": {"agent": "1,type=virtio", "onboot": "0"}},
+            {"vmid": 103, "name": "d", "options": {"agent": "enabled=0"}},
+            {"vmid": 104, "name": "e", "options": {"agent": "type=virtio"}},
+        ]
+        self.assertEqual(pve.pve_vmids_on(vms, "agent"), [100, 101, 102])
+        self.assertEqual(pve.pve_vmids_on(vms, "onboot"), [100, 101])
+        self.assertEqual(pve.pve_vmids_on(self.nexus_vms(), "agent"), [100])
+        self.assertEqual(pve.pve_vmids_on(self.nexus_vms(), "onboot"), [100])
 
 
 class PveGuard(unittest.TestCase):

@@ -2,7 +2,8 @@
 
 pve_vm_errors checks the list. pve_qm_args turns settings into qm's
 --key value arguments. pve_vm_changes lists the options whose value in a VM's
-config differs from the inventory's.
+config differs from the inventory's. pve_shutdown_order and pve_vmids_on
+serve the reboot cycle (playbooks/pve-cycle.yml).
 """
 
 import re
@@ -104,6 +105,47 @@ def pve_vm_changes(want, have):
     return {k: v for k, v in want.items() if k not in have or _parts(have[k]) != _parts(v)}
 
 
+ORDER_RE = re.compile(r"(?:^|,)order=(\d+)(?:,|$)")
+
+
+def _start_order(vm):
+    match = ORDER_RE.search(_arg(vm.get("options", {}).get("startup", "")))
+    return int(match.group(1)) if match else None
+
+
+def pve_shutdown_order(vms, running):
+    """The running VMs' ids, in the order to shut them down: the reverse of
+    Proxmox's start order (startup order=N, lowest first, then the VMs with
+    none). VMs not in vms, made by hand, go first."""
+    running = sorted({int(v) for v in running})
+    known = {vm["vmid"]: vm for vm in vms}
+
+    def start_key(vmid):
+        order = _start_order(known[vmid])
+        return (order is None, order or 0, vmid)
+
+    starts = sorted((v for v in running if v in known), key=start_key)
+    return [v for v in reversed(running) if v not in known] + starts[::-1]
+
+
+def pve_vmids_on(vms, option):
+    """The VMs whose option is on in the inventory: onboot: 1, or agent: 1
+    (or enabled=1, with more after it)."""
+    found = []
+    for vm in vms:
+        first = _arg(vm.get("options", {}).get(option, "0")).split(",")[0].strip()
+        key, _, value = first.rpartition("=")
+        if key in ("", "enabled") and value == "1":
+            found.append(vm["vmid"])
+    return found
+
+
 class FilterModule:
     def filters(self):
-        return {"pve_vm_errors": pve_vm_errors, "pve_qm_args": pve_qm_args, "pve_vm_changes": pve_vm_changes}
+        return {
+            "pve_vm_errors": pve_vm_errors,
+            "pve_qm_args": pve_qm_args,
+            "pve_vm_changes": pve_vm_changes,
+            "pve_shutdown_order": pve_shutdown_order,
+            "pve_vmids_on": pve_vmids_on,
+        }

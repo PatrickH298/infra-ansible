@@ -72,6 +72,20 @@
           {%- endfor -%}
           {{ found }}
 
+    # infra-run pve-cycle stops and starts the stacks of each host that runs
+    # as a VM on the host it reboots, and waits for it by its VM's name.
+    - name: Check the VM host
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - vm_host in groups['all']
+          - hostvars[vm_host].pve_enabled | default(false)
+          - inventory_hostname in hostvars[vm_host].pve_vms | default([]) | map(attribute='name')
+        fail_msg: >-
+          vm_host must name a Proxmox VE host (pve_enabled) with a VM named {{ inventory_hostname }} in its
+          pve_vms.
+      when: vm_host is defined
+
     - name: Check the stack list
       ansible.builtin.include_role:
         name: stacks

@@ -12,7 +12,9 @@ pve_enabled: true
 backup_method: none
 
 # The data waits for nexus-unlock (Tang, or the passphrase over SSH), so
-# Ansible never reboots Nexus: Pushover says when an update needs it.
+# Ansible never reboots Nexus in the daily run: Pushover says when an update
+# needs it, and infra-run pve-cycle nexus reboots it with its VMs, waiting
+# for the unlock.
 maintenance_reboot: false
 maintenance_unlock_over_ssh: true
 

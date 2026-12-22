@@ -1,0 +1,132 @@
+# The reboot cycle of a Proxmox VE host: the host reboots with its VMs, for
+# updates that need it (the VMs never reboot alone). infra-run pve-cycle
+# <host> first stops the stacks of each VM in the inventory (vm_host: <host>,
+# stacks-down), then runs this playbook, then starts their stacks again and
+# checks their health (stacks-up):
+#
+#   shutdown  each running VM shut down cleanly, the last to start first; one
+#             that does not stop in time fails the cycle, before the reboot
+#   reboot    the host reboots: a VM after it starts on freshly reset
+#             hardware (the B580), as at first boot
+#   unlock    the encrypted datasets wait for nexus-unlock: Tang, or you over
+#             SSH. It mounts them and starts the VMs set to start at boot
+#   start     each VM that ran before and starts at boot (onboot) is
+#             running again, its guest agent answers, and the inventory's VMs
+#             answer on SSH
+#
+# A failure while shutting down starts the VMs already shut down again, and
+# infra-run starts their stacks. After the reboot, the cycle starts nothing
+# itself: nexus-unlock does.
+#
+#   infra-run pve-cycle nexus
+
+- name: Check the target
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check the target
+      ansible.builtin.import_tasks: tasks/target.yml
+
+- name: Reboot cycle
+  hosts: "{{ target | default('no-target-given') }}"
+  become: true
+  gather_facts: false
+  vars:
+    infra_stack_names: []
+  tasks:
+    - name: Reboot the host with its VMs
+      block:
+        - name: "Step: shutdown"
+          ansible.builtin.set_fact:
+            infra_step: shutdown
+            pve_cycle_shut: []
+
+        - name: Refuse a host that is not a Proxmox VE host
+          ansible.builtin.assert:
+            that: pve_enabled | default(false)
+            fail_msg: "{{ inventory_hostname }} is not a Proxmox VE host (pve_enabled)."
+            quiet: true
+
+        # public: the reboot below reads the role's pve_cycle_reboot_timeout.
+        - name: Shut the VMs down
+          ansible.builtin.include_role:
+            name: pve
+            tasks_from: cycle_down
+            public: true
+
+        - name: "Step: reboot"
+          ansible.builtin.set_fact:
+            infra_step: reboot
+
+        - name: Reboot the host
+          ansible.builtin.reboot:
+            msg: "Ansible: the reboot cycle (infra-run pve-cycle)"
+            reboot_timeout: "{{ pve_cycle_reboot_timeout }}"
+
+        - name: "Step: unlock"
+          ansible.builtin.set_fact:
+            infra_step: unlock
+
+        - name: Wait for the unlock
+          ansible.builtin.include_role:
+            name: pve
+            tasks_from: cycle_unlock
+
+        - name: "Step: start"
+          ansible.builtin.set_fact:
+            infra_step: start
+
+        # nexus-unlock starts the VMs set to start at boot (onboot): the
+        # others stay off, as after any boot.
+        - name: Say which VMs that ran stay off
+          ansible.builtin.debug:
+            msg: >-
+              Not started at boot, so left off: VM {{ pve_cycle_left_off | join(', ') }}. Start them by hand
+              (qm start) if they should run.
+          vars:
+            pve_cycle_left_off: "{{ pve_cycle_running | difference(pve_vms | pve_vmids_on('onboot')) }}"
+          when: pve_cycle_left_off | length > 0
+
+        - name: Wait for the VMs
+          ansible.builtin.include_role:
+            name: pve
+            tasks_from: cycle_up
+          vars:
+            pve_cycle_wait_vmids: "{{ pve_cycle_running | intersect(pve_vms | pve_vmids_on('onboot')) }}"
+
+        - name: Done
+          ansible.builtin.set_fact:
+            infra_status: ok
+
+      rescue:
+        - name: Note the failure
+          ansible.builtin.include_tasks: tasks/failed.yml
+
+        - name: Start again the VMs this cycle shut down
+          when: infra_step == 'shutdown' and pve_cycle_shut | length > 0
+          block:
+            # A VM that does not start shows in the wait below, which the
+            # result reports.
+            - name: Start each VM again, the first to start first
+              ansible.builtin.command:
+                argv: [qm, start, "{{ item }}"]
+              changed_when: true
+              failed_when: false
+              loop: "{{ pve_cycle_shut | reverse | list }}"
+
+            - name: Wait for them
+              ansible.builtin.include_role:
+                name: pve
+                tasks_from: cycle_up
+                apply:
+                  ignore_errors: true
+              vars:
+                pve_cycle_wait_vmids: "{{ pve_cycle_shut }}"
+
+        - name: Fail the host
+          ansible.builtin.fail:
+            msg: "Step {{ infra_step }} failed: {{ infra_failed_task }}: {{ infra_failed_message }}"
+
+      always:
+        - name: Record the result
+          ansible.builtin.include_tasks: tasks/result.yml

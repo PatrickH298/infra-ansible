@@ -325,8 +325,11 @@ docker_daemon_extra:
       size: 24
 
 # Ansible never reboots the VM on its own: the B580 may not come back after a
-# restart of the VM alone. Pushover says when an update needs a reboot.
+# restart of the VM alone. It reboots only with Nexus, VM 100 there, in the
+# reboot cycle (infra-run pve-cycle nexus), which stops its stacks before and
+# starts them after. Pushover says when an update needs it.
 maintenance_reboot: false
+vm_host: nexus
 
 # Nexus shuts the VM down through the agent (its agent option), when Nexus
 # shuts down: for a reboot, or on the UPS's low battery.
