@@ -112,6 +112,12 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_DB: immich
       POSTGRES_INITDB_ARGS: '--data-checksums'
+      # The image refuses any filesystem but local ones (ext4, xfs, zfs…), for
+      # network shares and Windows drives. In docker-gpu the data is on Nexus's
+      # ZFS through virtiofs: a passthrough with this VM as its only writer,
+      # where fsync reaches ZFS. Immich's own production compose file sets it
+      # too.
+      IGNORE_DATABASE_FSTYPE: "true"
     env_file:
       - path: /srv/secrets/immich.env
         required: true
