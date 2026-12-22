@@ -5,13 +5,16 @@
 #   stage      the next version of each stack, next to the running one
 #   pull       its images, while the stacks still run
 #   stop       every stack, cleanly, last first
-#   backup     Borg with the apps stopped (Nexus: a ZFS snapshot instead;
-#              nothing where backup_method is none)
-#   upgrade    every package, then a reboot if one is needed (never Nexus;
-#              Pi only at the very end of the run)
+#   backup     Borg with the apps stopped (docker-gpu: a ZFS snapshot
+#              instead, taken on Nexus; nothing where backup_method is none)
+#   upgrade    every package, then a reboot if one is needed (never Nexus,
+#              docker-gpu or Pi; Pi only at the very end of the run)
 #   start      every stack, first first, and wait until each is healthy
 #   health     every container healthy; on Panda, DNS answering
-#   (Nexus)    Borg from the snapshot, apps running
+#   (zfs)      Borg from the snapshot, apps running, on Nexus
+#
+# On a VM whose datasets are its host's (storage_host), the snapshot and Borg
+# run on that host, with the VM's settings.
 #
 # A failed Borg backup skips the upgrade and reboot, starts the apps and
 # sends a Pushover; the host still counts as healthy. With borg_daily false
@@ -128,6 +131,8 @@
           ansible.builtin.include_role:
             name: zfs
             tasks_from: maintenance
+            apply:
+              delegate_to: "{{ storage_host | default(inventory_hostname) }}"
           when: backup_method | default('borg') == 'zfs'
 
         - name: Upgrade, unless the backup failed
@@ -185,6 +190,8 @@
               ansible.builtin.include_role:
                 name: zfs
                 tasks_from: backup
+                apply:
+                  delegate_to: "{{ storage_host | default(inventory_hostname) }}"
           rescue:
             - name: Note the failed backup
               ansible.builtin.set_fact:

@@ -15,7 +15,11 @@ maintenance_order:
   - host: bytebandit
     depends_on: [authentik]
   - host: panda
-  # Nexus and Pi resolve names through Technitium on Panda.
+  # docker-gpu, Nexus and Pi resolve names through Technitium on Panda.
+  # docker-gpu's snapshots and Borg run on Nexus, during docker-gpu's run;
+  # Nexus's own run comes after, and upgrades with the VM running.
+  - host: docker-gpu
+    depends_on: [panda]
   - host: nexus
     depends_on: [panda]
   - host: pi

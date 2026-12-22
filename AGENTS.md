@@ -14,7 +14,7 @@ America/New_York and by hand:
 | authentik, bytebandit | Lightsail VMs | Terraform in cloud-infra creates them; `playbooks/setup.yml` configures them from scratch; state on the data disk at `/srv` |
 | panda | Technitium DNS, public stacks | Nexus and Pi resolve through it |
 | nexus | Proxmox VE (`roles/pve`), at 10.10.40.10: the ZFS pools and the VMs | Unencrypted system SSD; the encrypted datasets wait for `nexus-unlock` after a boot; never rebooted by Ansible |
-| docker-gpu | Nexus's Docker VM, with the Arc B580: the stacks in stacks/nexus (Vaultwarden, Immich, Home Assistant…) and the private stacks | Not in `hosts.yml` until the VM exists; `host_vars/docker-gpu.yml` holds its stacks meanwhile |
+| docker-gpu | Nexus's Docker VM, at 10.10.10.10, with the Arc B580: the stacks in stacks/nexus (Vaultwarden, Immich, Home Assistant…) and the private stacks | Its datasets are Nexus's, shared in by virtiofs: `storage_host: nexus` runs zfs, the snapshots and Borg there; never rebooted by Ansible |
 | pi | The control node | Manages itself with `ansible_connection: local`; encrypted root, never rebooted by Ansible |
 
 Related repositories:
@@ -158,8 +158,12 @@ Related repositories:
   - one exception: Syncthing's `hddpool/bitwarden-backups`, outside
     `encrypted-parent` and unencrypted on purpose (Bitwarden's exports,
     encrypted themselves);
-  - temporary data may live on the scratch disk, `/mnt/scratch` (not ZFS,
-    never backed up). A stack that uses it lists it under `mounts`.
+  - temporary data may live on docker-gpu's scratch disk, `/mnt/scratch`
+    (not ZFS, never backed up). A stack that uses it lists it under `mounts`;
+  - the datasets are on Nexus and the stacks run in docker-gpu: a task that
+    runs zfs, sanoid or Borg for a host is delegated to its `storage_host`
+    (an `apply` on the role's include, or `delegate_to` on the task), and a
+    unit test checks every such step.
 - **Docs:** short sentences, plain words, specifics over adjectives. Update
   README.md, and `roles/stacks/README.md` for stack keys, in the same change
   as the behaviour.

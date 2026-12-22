@@ -104,8 +104,8 @@ class InfraRunOrder(unittest.TestCase):
     def test_real_inventory_order(self):
         order = self.infra_run.maintenance_order()
         names = [h for h, _ in order]
-        self.assertEqual(names, ["authentik", "bytebandit", "panda", "nexus", "pi"])
-        self.assertEqual(self.infra_run.dependents(order, "panda"), ["nexus", "pi"])
+        self.assertEqual(names, ["authentik", "bytebandit", "panda", "docker-gpu", "nexus", "pi"])
+        self.assertEqual(self.infra_run.dependents(order, "panda"), ["docker-gpu", "nexus", "pi"])
         self.assertEqual(self.infra_run.dependents(order, "authentik"), ["bytebandit"])
         self.assertEqual(self.infra_run.dependents(order, "nexus"), [])
 
@@ -154,7 +154,7 @@ class InfraRunOrder(unittest.TestCase):
         self.assertIn("infra-run stacks-up panda", sent[1][1])
         self.assertNotIn("stacks", sent[2][1])
         for _, text in sent:
-            self.assertIn("Skipped: nexus, pi.", text)
+            self.assertIn("Skipped: docker-gpu, nexus, pi.", text)
 
     def test_ssh_connections_are_retried(self):
         # A stalled connection or sudo makes Ansible give up on the host,
@@ -354,6 +354,64 @@ class DailyBorgSwitch(unittest.TestCase):
         self.assertEqual(set(found), {"borg", "zfs"})
         for role, conditions in found.items():
             self.assertTrue(any("borg_daily" in str(c) for c in conditions), f"{role}'s backup ignores borg_daily")
+
+
+class StorageHost(unittest.TestCase):
+    """On a VM whose datasets are its host's (storage_host), every zfs and
+    Borg step runs on that host: a snapshot or a zfs create in the VM would
+    fail, or touch the wrong machine."""
+
+    def includes(self, node):
+        if isinstance(node, list):
+            for item in node:
+                yield from self.includes(item)
+        elif isinstance(node, dict):
+            include = node.get("ansible.builtin.include_role")
+            if include and include.get("name") in ("borg", "zfs"):
+                yield node["name"], include
+            for key in ("tasks", "block", "rescue", "always"):
+                yield from self.includes(node.get(key, []))
+
+    def test_borg_and_zfs_run_on_the_storage_host(self):
+        import yaml
+
+        found = []
+        for playbook in ("playbooks/daily.yml", "playbooks/sync.yml", "playbooks/tasks/configure.yml"):
+            for name, include in self.includes(yaml.safe_load((REPO / playbook).read_text())):
+                found.append(name)
+                if playbook == "playbooks/daily.yml" and include.get("tasks_from") == "backup" and include["name"] == "borg":
+                    # Borg with the apps stopped reads borg_paths on the host
+                    # itself; check.yml refuses a storage_host there.
+                    continue
+                delegate = include.get("apply", {}).get("delegate_to", "")
+                self.assertIn("storage_host", delegate, f"{playbook}: {name}")
+        self.assertEqual(len(found), 6, found)
+
+    def test_every_zfs_command_of_the_dataset_step_runs_there(self):
+        import yaml
+
+        tasks = yaml.safe_load((REPO / "roles/stacks/tasks/datasets.yml").read_text())
+        block = [t for t in tasks if "block" in t][0]["block"]
+        zfs = [t for t in block if "zfs" in str(t.get("ansible.builtin.command", "")) or "ansible.builtin.script" in t]
+        self.assertEqual(len(zfs), 4)
+        for task in zfs:
+            self.assertEqual(task.get("delegate_to"), "{{ stacks_storage_host }}", task["name"])
+
+    def test_docker_gpu(self):
+        import yaml
+
+        hv = yaml.safe_load((REPO / "inventory/host_vars/docker-gpu.yml").read_text())
+        nexus = yaml.safe_load((REPO / "inventory/host_vars/nexus.yml").read_text())
+        self.assertEqual(hv["storage_host"], "nexus")
+        self.assertEqual(hv["backup_method"], "zfs")
+        self.assertEqual(nexus["backup_method"], "none")
+        self.assertIs(hv["maintenance_reboot"], False)
+        # Nexus's guard keeps the VM off until these are mounted there, and
+        # the VM's runs check its shares of them.
+        vm = [v for v in nexus["pve_vms"] if v["name"] == "docker-gpu"][0]
+        for path in vm["requires_mounts"]:
+            self.assertTrue(any(path.startswith(m) for m in hv["stacks_host_mounts"]), path)
+        self.assertTrue(set(hv["stacks_host_mounts"]) <= set(hv["docker_requires_mounts"]))
 
 
 class LoginUids(unittest.TestCase):

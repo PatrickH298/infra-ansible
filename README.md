@@ -64,20 +64,22 @@ repository can hold one stack at its root, or several, one directory each
 | 1 | authentik | 18.217.128.50 | | Borg of `/srv`, apps stopped | When needed |
 | 2 | bytebandit | 3.150.102.119 | authentik (sign-in) | Borg of `/srv`, apps stopped | When needed |
 | 3 | panda | 10.10.10.2 (one of several VLANs) | | Borg of Docker volumes and `/home`, apps stopped | When needed |
-| 4 | nexus | 10.10.40.10 (management network) | panda (DNS) | None during the move to Proxmox | Never: Pushover says when |
-| 5 | pi | 10.10.40.45 | panda (DNS) | Borg of its own secrets | Never: Pushover says when |
+| 4 | docker-gpu | 10.10.10.10 | panda (DNS) | ZFS snapshot on Nexus, apps stopped, then Borg there, apps running | Never: Pushover says when |
+| 5 | nexus | 10.10.40.10 (management network) | panda (DNS) | None of its own: it holds docker-gpu's | Never: Pushover says when |
+| 6 | pi | 10.10.40.45 | panda (DNS) | Borg of its own secrets | Never: Pushover says when |
 
 Pi reaches every host by its IPv4 address in `inventory/hosts.yml`, never by
 name, so no run depends on Panda's DNS. The hosts at home also have IPv6
 addresses, but they are not static and are not used inside the LAN. The order
 and dependencies are `maintenance_order` in `inventory/group_vars/all.yml`.
 
-Nexus and Pi resolve names through Technitium on Panda, at 10.10.10.2. Panda
-itself resolves through the router.
+docker-gpu, Nexus and Pi resolve names through Technitium on Panda, at
+10.10.10.2. Panda itself resolves through the router.
 
-Nexus runs Proxmox VE ([Nexus: Proxmox VE](#nexus-proxmox-ve)). Its Docker VM,
-docker-gpu, at 10.10.10.10, joins this table once it exists: its stacks wait in
-`inventory/host_vars/docker-gpu.yml`.
+Nexus runs Proxmox VE ([Nexus: Proxmox VE](#nexus-proxmox-ve)). docker-gpu is
+its Docker VM, with the stacks: its datasets stay on Nexus, which takes their
+snapshots and runs their Borg backup during docker-gpu's run
+(`storage_host`, [Nexus storage](#nexus-storage)).
 
 ### Network
 
@@ -140,13 +142,13 @@ Then it fetches the stack repositories and ssh-pubkeys (`playbooks/fetch.yml`).
 
 Every playbook acts on exactly one host: `-e target=<host>`, which infra-run
 passes. A group, a pattern or no target is refused, so a run never stops
-stacks on a host nobody named. Stopping Nexus's stacks for a reboot leaves
-Technitium on Panda running.
+stacks on a host nobody named. Stopping docker-gpu's stacks for a reboot
+leaves Technitium on Panda running.
 
 **Sync**, one host:
 1. refresh the SSH keys;
-2. on Nexus, snapshot first (`sync-YYYY-MM-DD-HHMM`, apps running, deleted
-   after 48 hours);
+2. for docker-gpu, snapshot first on Nexus (`sync-YYYY-MM-DD-HHMM`, apps
+   running, deleted after 48 hours);
 3. stage every stack;
 4. deploy only the stacks whose files or secrets changed, or that are not
    running, and take down stacks no longer listed. A stack whose secrets
@@ -160,10 +162,12 @@ A sync never upgrades, backs up or reboots.
 step 1. Login users, their keys and sudo stay as they are, and only the stacks
 change. Use it to deploy a stack change when the keys step would stop a full
 sync, for example while `admin` has processes running and its ids must
-change. It takes `--check` like a sync, and on Nexus it snapshots first too.
+change. It takes `--check` like a sync, and for docker-gpu it snapshots
+first too.
 
-**Reboot a host by hand**: `infra-run stacks-down <host>`, reboot (on Nexus
-and Pi, unlock it over SSH through dropbear), then `infra-run stacks-up <host>`.
+**Reboot a host by hand**: `infra-run stacks-down <host>`, reboot (on Pi,
+unlock it over SSH through dropbear; on Nexus, stop docker-gpu's stacks first
+and run `sudo nexus-unlock` after), then `infra-run stacks-up <host>`.
 `stacks-down` and `stacks-up` only stop and start what is deployed; they never
 change it. With `--stack`, they act on those stacks alone: to roll back one
 stack's datasets on Nexus ([Nexus storage](#nexus-storage)).
@@ -184,15 +188,15 @@ every repository while Panda's DNS is still up. Then each host in turn:
 2. **stage** the next version of each stack next to the running one, and
    **pull** its images, while the stacks still run;
 3. **stop** every stack, last first;
-4. **backup**: Borg with the apps stopped. On Nexus, a recursive ZFS snapshot
-   instead;
+4. **backup**: Borg with the apps stopped. For docker-gpu, a recursive ZFS
+   snapshot on Nexus instead;
 5. **upgrade** every package from every repository (`apt full-upgrade`,
    `autoremove --purge`, `autoclean`), then **reboot** if an update asks for
-   it (never Nexus or Pi);
+   it (never docker-gpu, Nexus or Pi);
 6. **start** every stack, first first, and wait until each is healthy;
 7. **health**: every container healthy (one-shot containers exited 0). On
    Panda, Pi also asks Technitium a DNS query;
-8. on Nexus, **Borg from the snapshot**, apps running.
+8. for docker-gpu, **Borg from the snapshot** on Nexus, apps running.
 
 With `borg_daily: false` in a host's inventory, the run makes no Borg backup
 and says so ([A first backup that takes days](#a-first-backup-that-takes-days)).
@@ -207,7 +211,7 @@ When something fails:
   Pushover says so, and the host still counts as healthy.
 - **Any other failure** after the stop starts the stacks again, then fails the
   host. A Pushover says which step failed. The hosts that depend on it are
-  skipped (Bytebandit after Authentik, Nexus and Pi after Panda); the others
+  skipped (Bytebandit after Authentik; docker-gpu, Nexus and Pi after Panda); the others
   carry on.
 - **A host Pi loses** (unreachable) skips that: Ansible runs no rescue for a
   host it cannot reach. Ansible first tries a failed or stalled connection
@@ -223,7 +227,7 @@ from the daily run:
 - a host failed a step or its health check (and which hosts were skipped);
 - a host was unreachable, and whether its stacks were started again;
 - a Borg backup failed;
-- a host needs a reboot that Ansible will not do (Nexus, Pi).
+- a host needs a reboot that Ansible will not do (docker-gpu, Nexus, Pi).
 
 `bin/pushover_e2ee.py` encrypts the message, title, url and url_title fields
 with Pushover's scheme (gzip, AES-256-CBC, HMAC-SHA256, base64) and sends
@@ -318,8 +322,23 @@ their own passphrases and are unlocked by hand. Ansible never reboots Nexus.
 
 ## Nexus storage
 
-**During the move to Proxmox:** the stacks below wait for docker-gpu, so no run
-takes these snapshots or Borg backups until it is in the inventory.
+docker-gpu's stacks keep their data in datasets on Nexus's pools. Nexus shares
+`/mnt/nvmepool/encrypted-parent` and `/mnt/hddpool` into the VM (virtiofs),
+where they are mounted at the same paths; each dataset inside appears as a
+mount of its own. docker-gpu's `storage_host: nexus` makes every zfs step of
+its runs run on Nexus, with docker-gpu's settings: the stacks' datasets, the
+snapshots, sanoid and Borg. The directories inside the datasets are made in
+the VM.
+
+- Each run checks the shares in the VM (`stacks_host_mounts`) before it
+  changes anything, and that the VM sees each stack's dataset as a mount. A
+  dataset Nexus creates while the VM runs appears in the VM at once.
+- Docker in the VM never starts without the shares and the scratch disk
+  (`docker_requires_mounts`).
+- Borg's SSH key, passphrase, cache and security files stay on Nexus in
+  `nvmepool/host-secrets`, mounted on `/etc/borg` (`borg_config_dataset`): a
+  run refuses to write them while it is locked, because Nexus's own disk is
+  not encrypted. The archives keep the name `nexus-<time>`.
 
 Two sets of ZFS snapshots, both recursive, configured in
 `inventory/host_vars/docker-gpu.yml`:
@@ -367,8 +386,9 @@ Each stack lists its datasets in its inventory entry
 `infra-run daily --check docker-gpu` lists the datasets a run would create:
 none, once every name in the inventory matches the datasets on Nexus.
 
-Temporary data can go on Nexus's scratch disk, `/mnt/scratch`: not ZFS, no
-snapshots, no backup. A stack that uses it lists it under `mounts`. If the
+Temporary data can go on docker-gpu's scratch disk, `/mnt/scratch`: not ZFS,
+no snapshots, no backup. The VM encrypts it (LUKS), with a key file on its
+system disk. A stack that uses it lists it under `mounts`. If the
 disk is not mounted, a run stops before anything is changed or stopped, and
 a start leaves that stack down
 ([roles/stacks/README.md](roles/stacks/README.md#other-filesystems)).
@@ -378,7 +398,7 @@ static addresses gets a /24 of its own (`docker_daemon_extra` in
 `host_vars/docker-gpu.yml`). 172.18.200.0 to 172.18.250.255 is stacks/nexus's; the
 private stacks take theirs from the rest.
 
-Traefik's networks on Nexus come from two files: stacks/nexus's applications in
+Traefik's networks on docker-gpu come from two files: stacks/nexus's applications in
 `files/nexus/traefik/compose.override.yaml` here, the private stacks' in
 infra-private's `files/nexus/traefik/compose.private.yaml`.
 
@@ -388,11 +408,17 @@ infra-private's `files/nexus/traefik/compose.private.yaml`.
 infra-run stacks-down docker-gpu --stack immich
 ```
 
+On Nexus (by hand: Ansible never rolls back):
+
 ```bash
 sudo zfs rollback -r nvmepool/encrypted-parent/docker-volumes/immich@maint-2026-12-01
 ```
 
-(By hand: Ansible never rolls back.)
+In docker-gpu, so it reads the files again rather than what it cached:
+
+```bash
+echo 3 | sudo tee /proc/sys/vm/drop_caches
+```
 
 ```bash
 infra-run stacks-up docker-gpu --stack immich
@@ -436,12 +462,16 @@ root only).
 
 ### A first backup that takes days
 
-A host's first Borg backup uploads everything. On Nexus that takes about two
-days, and the daily run would wait for it: so would the hosts after Nexus,
-and the next day's run, which gives up after three hours. So the first backup
-runs by hand, and the daily run makes none while `borg_daily` is false in the
-host's inventory. It still sets up the Borg client, takes Nexus's snapshot and
-upgrades.
+A host's first Borg backup uploads everything. For docker-gpu's data that
+takes about two days, and the daily run would wait for it: so would the hosts
+after docker-gpu, and the next day's run, which gives up after three hours. So
+the first backup runs by hand, and the daily run makes none while `borg_daily`
+is false in the host's inventory. It still sets up the Borg client, takes the
+snapshot and upgrades.
+
+The same goes for a backup from a new Borg cache: it uploads little, since the
+repository holds the data already, but reads every file. That is docker-gpu's
+first backup from Nexus, whose cache in `/etc/borg/base` starts empty.
 
 1. The daily run takes the host over with `borg_daily: false`.
 2. On Nexus, in bash, mount that run's maintenance snapshot where the daily
@@ -546,7 +576,7 @@ From then on, `infra-run` is on the PATH and the timer runs the daily run.
 
 ## Taking over a host at home
 
-Panda and Nexus are taken over in place:
+Panda, Nexus and docker-gpu are taken over in place:
 
 1. On the host, as root: `bootstrap/first-login.sh` (above), which creates
    `ansible` with Pi's key.
@@ -558,9 +588,10 @@ Panda and Nexus are taken over in place:
    ```
 
 3. Fill in the host's address in `inventory/hosts.yml`, its stacks in
-   `host_vars/` (Nexus's in infra-private), and its vault entries.
+   `host_vars/` (docker-gpu's private ones in infra-private), and its vault
+   entries.
 4. See what the daily run would change, and read the diff (Docker's settings,
-   sshd, users, sanoid on Nexus):
+   sshd, users, and for docker-gpu sanoid and Borg on Nexus):
 
    ```bash
    infra-run daily --check panda
@@ -581,14 +612,14 @@ Stacks move to `/opt/stacks/<name>` with the same Compose project names, so
 named volumes carry over. A stack whose compose file keeps state in relative
 paths beside it needs those paths moved, or listed under `preserve`.
 
-Nexus's first Borg backup takes about two days: it is taken over with
-`borg_daily: false`, and that backup runs by hand
+docker-gpu's first Borg backup takes about two days, or hours from a new
+cache: it is taken over with `borg_daily: false`, and that backup runs by hand
 ([A first backup that takes days](#a-first-backup-that-takes-days)).
 
 A project running under a name other than its inventory name keeps running:
 Ansible manages projects by their inventory names only. Take it down by hand
 before Ansible's first run there (`docker compose -p <old name> down`). On
-Nexus this matters most: a bind volume keeps its data under any project name,
+docker-gpu this matters most: a bind volume keeps its data under any project name,
 so the old and the new containers would share the same data. Every run lists
 the projects it does not manage in its output.
 

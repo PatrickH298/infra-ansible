@@ -1,5 +1,6 @@
 # The filesystems the stacks need that are not ZFS datasets (each entry's
-# mounts), such as Nexus's scratch disk. Without its filesystem, a
+# mounts, and stacks_host_mounts for every stack), such as docker-gpu's
+# scratch disk and its shares of Nexus's datasets. Without its filesystem, a
 # mountpoint is an empty directory on the root filesystem: host_dirs would be
 # created there, and the stack would write to the root disk without anything
 # failing. prepare.yml stops the run when one is missing; up.yml leaves the
@@ -10,7 +11,7 @@
 
 - name: Note the filesystems the stacks need
   ansible.builtin.set_fact:
-    stacks_mounts: "{{ stacks_all | map(attribute='mounts', default=[]) | flatten | unique | list }}"
+    stacks_mounts: "{{ (stacks_host_mounts + stacks_all | map(attribute='mounts', default=[]) | flatten) | unique | list }}"
 
 - name: Read what is mounted here
   ansible.builtin.command:
@@ -25,7 +26,7 @@
     stacks_not_mounted: "{{ stacks_not_mounted_now }}"
     stacks_need_unmounted: >-
       {%- set names = [] -%}
-      {%- for s in stacks_all if s.mounts | default([]) | intersect(stacks_not_mounted_now) | length > 0 -%}
+      {%- for s in stacks_all if (stacks_host_mounts + s.mounts | default([])) | intersect(stacks_not_mounted_now) | length > 0 -%}
       {%- set _ = names.append(s.name) -%}
       {%- endfor -%}
       {{ names }}

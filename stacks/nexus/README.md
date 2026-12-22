@@ -85,7 +85,7 @@ So, for every stack here:
 
 ### The vault
 
-Each in infra-private's `inventory/host_vars/nexus/vault.yml`; the inventory
+Each in infra-private's `inventory/host_vars/docker-gpu/vault.yml`; the inventory
 writes them to `/srv/secrets`:
 
 | Variable | Stack | What |

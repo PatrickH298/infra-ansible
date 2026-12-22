@@ -1,5 +1,5 @@
 # Checks the inventory without connecting to any host: every host's stack
-# list and backup method, and maintenance_order (every host exactly once,
+# list, backup method and storage host, and maintenance_order (every host exactly once,
 # dependencies earlier in the order). CI runs it; so does infra-run before
 # every run.
 
@@ -38,7 +38,39 @@
       ansible.builtin.assert:
         quiet: true
         that: backup_method | default('borg') in ['borg', 'zfs', 'none']
-        fail_msg: "backup_method must be borg (the default), zfs (Nexus) or none (nothing to keep), not {{ backup_method | default('borg') }}."
+        fail_msg: "backup_method must be borg (the default), zfs (docker-gpu) or none (nothing to keep), not {{ backup_method | default('borg') }}."
+
+    # Borg with the apps stopped reads borg_paths where it runs, so only
+    # snapshots move to another host. That host keeps no backup of its own:
+    # /etc/borg and sanoid's settings there are this host's.
+    - name: Check the storage host
+      ansible.builtin.assert:
+        quiet: true
+        that:
+          - storage_host | default(inventory_hostname) in groups['all']
+          - >-
+            storage_host | default(inventory_hostname) == inventory_hostname
+            or (backup_method | default('borg') in ['zfs', 'none']
+                and hostvars[storage_host].backup_method | default('borg') == 'none'
+                and hostvars[storage_host].storage_host | default(storage_host) == storage_host)
+        fail_msg: >-
+          storage_host must be a host in hosts.yml. Only a host with backup_method zfs or none may name
+          another one, and that host must have backup_method none and no storage_host of its own.
+
+    - name: Check that no two hosts back up from the same host
+      ansible.builtin.assert:
+        quiet: true
+        that: infra_backed_up_here | length <= 1
+        fail_msg: "{{ infra_backed_up_here | join(' and ') }} would both keep their Borg and snapshot settings on {{ infra_storage }}."
+      vars:
+        infra_storage: "{{ storage_host | default(inventory_hostname) }}"
+        infra_backed_up_here: >-
+          {%- set found = [] -%}
+          {%- for h in groups['all'] if hostvars[h].backup_method | default('borg') != 'none'
+                                        and hostvars[h].storage_host | default(h) == infra_storage -%}
+          {%- set _ = found.append(h) -%}
+          {%- endfor -%}
+          {{ found }}
 
     - name: Check the stack list
       ansible.builtin.include_role:

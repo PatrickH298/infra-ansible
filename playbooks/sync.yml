@@ -1,5 +1,6 @@
-# A manual sync of one host: refresh the SSH keys, snapshot first on Nexus
-# (apps running), then deploy the stacks whose files or secrets changed, or
+# A manual sync of one host: refresh the SSH keys, snapshot first where
+# backup_method is zfs (apps running; docker-gpu's on Nexus, its
+# storage_host), then deploy the stacks whose files or secrets changed, or
 # that are not running, and take down stacks no longer listed. No upgrades,
 # backups or reboots.
 #
@@ -43,6 +44,8 @@
           ansible.builtin.include_role:
             name: zfs
             tasks_from: sync
+            apply:
+              delegate_to: "{{ storage_host | default(inventory_hostname) }}"
           when: backup_method | default('borg') == 'zfs'
 
         - name: "Step: stage"

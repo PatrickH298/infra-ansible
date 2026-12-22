@@ -41,15 +41,21 @@
     name: heartbeat
 
 # A host with nothing worth keeping (backup_method: none) has no Borg repository and
-# no Borg secrets in the vault.
+# no Borg secrets in the vault. A VM whose datasets are its host's
+# (storage_host) has its snapshots taken and its Borg run there: both roles
+# are applied there, with the VM's settings.
 - name: Borg client
   ansible.builtin.include_role:
     name: borg
+    apply:
+      delegate_to: "{{ storage_host | default(inventory_hostname) }}"
   when: backup_method | default('borg') != 'none'
 
 - name: ZFS snapshots
   ansible.builtin.include_role:
     name: zfs
+    apply:
+      delegate_to: "{{ storage_host | default(inventory_hostname) }}"
   when: backup_method | default('borg') == 'zfs'
 
 - name: The control node's tools

@@ -10,6 +10,13 @@ borg_known_hosts: []
 borg_passphrase: "{{ vault_borg_passphrase }}"
 borg_ssh_key: "{{ vault_borg_ssh_key }}"
 
+# A ZFS dataset that must be mounted on /etc/borg before anything is written
+# there, on a host whose own disk is not encrypted (Nexus:
+# nvmepool/host-secrets, made by hand). Borg's cache and security files then
+# live inside it too, in /etc/borg/base (BORG_BASE_DIR). Empty: /etc/borg is
+# a plain directory, and Borg keeps those in root's home.
+borg_config_dataset: ""
+
 # What to back up and what to leave out (borg patterns). Set per group or host.
 borg_paths: []
 borg_exclude: []

@@ -16,4 +16,4 @@ Compose reads: `IPVALET_DASHBOARD_OIDC_ALLOWED_GROUPS`, from
 `vault_ipvalet_dashboard_oidc_allowed_groups`, the authentik groups whose
 members may sign in to the dashboard.
 
-The vault is infra-private's `inventory/host_vars/nexus/vault.yml`.
+The vault is infra-private's `inventory/host_vars/docker-gpu/vault.yml`.
