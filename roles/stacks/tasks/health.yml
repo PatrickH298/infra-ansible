@@ -37,7 +37,7 @@
 
 - name: Ask this host's DNS server, from Pi
   ansible.builtin.command:
-    argv: [dig, +short, +time=3, +tries=2, "@{{ ansible_host }}", "{{ item.name }}", "{{ item.type | default('A') }}"]
+    argv: [dig, +short, +time=3, +tries=2, "@{{ stacks_health_dns_server }}", "{{ item.name }}", "{{ item.type | default('A') }}"]
   loop: "{{ stacks_health_dns_queries }}"
   loop_control:
     label: "{{ item.name }} {{ item.type | default('A') }}"

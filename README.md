@@ -205,7 +205,10 @@ With `borg_daily: false` in a host's inventory, the run makes no Borg backup
 and says so ([A first backup that takes days](#a-first-backup-that-takes-days)).
 
 Images are pulled before the stop, so the downtime covers only the backup or
-snapshot, the upgrade and any reboot. Nothing updates packages between windows:
+snapshot, the upgrade and any reboot. A host with `stacks_daily_stop: false`
+(and `backup_method: none`) keeps its stacks running instead: the run deploys
+only the stacks that changed, as a sync does, so a service such as DNS stops
+only for a Docker upgrade or a reboot. Nothing updates packages between windows:
 unattended-upgrades is removed.
 
 When something fails:

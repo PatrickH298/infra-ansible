@@ -40,6 +40,14 @@
         that: backup_method | default('borg') in ['borg', 'zfs', 'none']
         fail_msg: "backup_method must be borg (the default), zfs (docker-gpu) or none (nothing to keep), not {{ backup_method | default('borg') }}."
 
+    # Stacks that keep running through the daily run would be backed up
+    # mid-write. Their data needs another host's snapshot, or nothing.
+    - name: Check the stacks kept running
+      ansible.builtin.assert:
+        quiet: true
+        that: stacks_daily_stop | default(true) | bool or backup_method | default('borg') == 'none'
+        fail_msg: "stacks_daily_stop false needs backup_method none: a backup would copy the apps' files while they run."
+
     # Borg with the apps stopped reads borg_paths where it runs, so only
     # snapshots move to another host. That host keeps no backup of its own:
     # /etc/borg and sanoid's settings there are this host's.

@@ -655,6 +655,26 @@ grep -q 'borg_daily is false for panda' "$TEST_WORK/borg-off.log" || fail "the r
 [[ $(running panda web) -ge 1 ]] || fail "panda's stack not running"
 pass "Borg off: client set up, no backup, and the run says so"
 
+step "A host whose stacks keep running through the daily run"
+# stacks_daily_stop: false, as for DNS: the daily run stops nothing and
+# deploys only the stacks that changed, as a sync does. backup_method: none,
+# as check.yml requires. Compose's down removes containers, so an unchanged
+# container id means web was never taken down.
+mkdir -p "$TEST_WORK/inventory-keep"
+cp -r "$REPO/tests/inventory/." "$TEST_WORK/inventory-keep/"
+printf 'stacks_daily_stop: false\nbackup_method: none\n' >>"$TEST_WORK/inventory-keep/host_vars/panda.yml"
+infra_keep() { INFRA_INVENTORY=$TEST_WORK/inventory-keep infra_run "$@"; }
+before_web=$(on panda docker inspect -f '{{.Id}}' web-web-1)
+infra_keep daily panda || fail "daily run with the stacks kept running"
+[[ $(result_field panda status) == ok ]] || fail "stacks kept running: $(result_field panda status)"
+[[ $(on panda docker inspect -f '{{.Id}}' web-web-1) == "$before_web" ]] || fail "web was taken down"
+sed -i 's/start_period: 6s/start_period: 8s/' "$TEST_WORK/repos/stack-web/compose.yaml"
+commit "$TEST_WORK/repos/stack-web" "change for panda"
+infra_keep daily panda || fail "daily run with a changed stack kept running"
+[[ $(on panda docker inspect -f '{{.Id}}' web-web-1) != "$before_web" ]] || fail "the changed stack was not deployed"
+on panda grep -q 'start_period: 8s' /opt/stacks/web/compose.yaml || fail "new commit not deployed"
+pass "nothing taken down; the changed stack alone deployed"
+
 step "A key list with no key changes nothing"
 git -C "$TEST_WORK/repos/ssh-pubkeys" rm -q automation/pi-ansible.pub
 commit "$TEST_WORK/repos/ssh-pubkeys" "remove the key"

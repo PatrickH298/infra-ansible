@@ -13,6 +13,10 @@
 #   health     every container healthy; on Panda, DNS answering
 #   (zfs)      Borg from the snapshot, apps running, on Nexus
 #
+# With stacks_daily_stop false (roles/stacks/defaults/main.yml), nothing is
+# stopped: the stage finds the stacks that changed, as a sync does, and the
+# deploy step starts only those.
+#
 # On a VM whose datasets are its host's (storage_host), the snapshot and Borg
 # run on that host, with the VM's settings.
 #
@@ -59,7 +63,7 @@
           ansible.builtin.include_role:
             name: stacks
             tasks_from: "{{ item }}"
-          loop: [validate, prepare]
+          loop: "{{ ['validate', 'prepare'] + ([] if stacks_daily_stop | default(true) | bool else ['changes']) }}"
           when: infra_uses_stacks
 
         - name: "Step: pull"
@@ -80,7 +84,9 @@
           ansible.builtin.include_role:
             name: stacks
             tasks_from: down
-          when: infra_uses_stacks
+          when:
+            - infra_uses_stacks
+            - stacks_daily_stop | default(true) | bool
 
         # In check mode, on a host whose Borg client this run would install
         # or change (roles/borg), borg-run and its settings are not there
@@ -157,7 +163,7 @@
 
         - name: "Step: start"
           ansible.builtin.set_fact:
-            infra_step: start
+            infra_step: "{{ 'start' if stacks_daily_stop | default(true) | bool else 'deploy' }}"
 
         - name: Start the stacks
           ansible.builtin.include_role:
