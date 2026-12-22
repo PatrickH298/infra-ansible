@@ -91,6 +91,24 @@
         nut_changed: >-
           {{ (nut_conf.results + nut_logins.results) | selectattr('changed') | map(attribute='item') | list }}
 
+    # NUT's udev rule gives the nut group the UPS's USB device, but udev
+    # applies a new rule only to the devices' next events. The package sends
+    # them itself only where udev has a sysvinit script, and on Proxmox VE 9
+    # it did not: the device stayed root's, and the driver, which runs as nut,
+    # found no UPS it could open. A UPS new in ups.conf may have been plugged
+    # in before NUT was installed too.
+    - name: Apply NUT's udev rule to the USB devices already plugged in
+      ansible.builtin.command:
+        argv: [udevadm, trigger, --subsystem-match=usb, --action=change]
+      changed_when: true
+      when: nut_packages is changed or 'ups.conf' in nut_changed
+
+    - name: Wait for udev to apply it
+      ansible.builtin.command:
+        argv: [udevadm, settle, --timeout=30]
+      changed_when: false
+      when: nut_packages is changed or 'ups.conf' in nut_changed
+
     # The enumerator turns each UPS in ups.conf into a nut-driver@<name>
     # unit, and restarts a driver whose settings changed.
     - name: Apply the UPS's settings to its driver
@@ -124,10 +142,10 @@
         name: nut.target
         enabled: true
 
-    # A UPS that is unplugged, or a login upsd refuses, would leave the host
-    # unprotected without a word: the run fails instead. upsc -c lists the
-    # clients logged in, upsmon among them.
-    - name: Check that the UPS answers and upsmon watches it
+    # A login upsd refuses would leave the host unprotected without a word:
+    # the run fails instead. upsc -c lists the clients logged in, upsmon
+    # among them.
+    - name: Check that upsmon watches the UPS
       ansible.builtin.command:
         argv: [upsc, -c, "{{ nut_ups_name }}@127.0.0.1"]
       register: nut_clients
@@ -138,13 +156,27 @@
       until: nut_clients.rc == 0 and '127.0.0.1' in nut_clients.stdout_lines
       when: not ansible_check_mode or nut_changed | length == 0
 
+    # upsc -c answers while the driver is down. systemd counts a driver that
+    # fails and waits to start again as starting, so "Start the driver" passes
+    # too: only the status shows that the driver reaches the UPS.
     - name: Read the UPS's status
       ansible.builtin.command:
         argv: [upsc, "{{ nut_ups_name }}@127.0.0.1", ups.status]
       register: nut_status
       changed_when: false
+      failed_when: false
       check_mode: false
+      retries: 12
+      delay: 5
+      until: nut_status.rc == 0
       when: not ansible_check_mode or nut_changed | length == 0
+
+    - name: Fail if the driver does not reach the UPS
+      ansible.builtin.fail:
+        msg: >-
+          upsd has nothing from the UPS ({{ nut_status.stderr | trim }}).
+          journalctl -u nut-driver@{{ nut_ups_name }} says why.
+      when: nut_status.rc is defined and nut_status.rc != 0
 
     - name: Say how the UPS is
       ansible.builtin.debug:
