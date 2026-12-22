@@ -369,10 +369,6 @@ borg_config_dataset: nvmepool/host-secrets
 # The archives keep the name they had when these stacks ran on Nexus itself,
 # so prune goes on counting the same 30.
 borg_archive_prefix: nexus
-# Off until the first backup from Nexus, made by hand (README.md, "A first
-# backup that takes days"): Borg's cache is new there, so that backup reads
-# every file again.
-borg_daily: false
 
 # Each stack's named volumes are binds to datasets of its own: under
 # nvmepool/encrypted-parent/docker-volumes/<stack> for its state, and on
