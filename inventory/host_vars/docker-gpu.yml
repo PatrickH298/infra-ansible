@@ -313,20 +313,6 @@ stacks:
       - path: /srv/secrets/cloudflareddns/api_key
         content: "{{ vault_cloudflare_ddns_token }}"
 
-  - name: minecraft
-    src: stacks/nexus/minecraft
-    # The first start of a new modpack version downloads it.
-    wait_timeout: 900
-    datasets:
-      - name: nvmepool/encrypted-parent/docker-volumes/minecraft
-        dirs:
-          # The world and settings, owned by the server's own uid (UID and
-          # GID in stacks/nexus's compose file; the image chowns /data too).
-          - path: data
-            owner: "24186"
-            group: "24186"
-    # No secrets: the image includes a CurseForge API key for the modpack.
-
 # Docker's own networks stay out of 172.18.0.0/16, where each network that
 # needs static addresses gets a /24 of its own: the default bridge is
 # 172.19.0.0/24, and every other network Docker makes is a /24 from

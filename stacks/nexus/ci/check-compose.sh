@@ -29,7 +29,6 @@ image_healthcheck=(
   immich/database
   ipvalet/dashboard
   ipvalet/unifi
-  minecraft/minecraft
   paperless/webserver
   vaultwarden/vaultwarden
 )
@@ -51,7 +50,6 @@ own_uid=(
   syncthing/syncthing=24183:24183
   step-ca/step-ca=24184:24184
   suwayomi/suwayomi=24185:24185
-  minecraft/minecraft=24186:24186
   authentik-proxy-outpost/authentikproxyoutpost=24187:24187
   paperless/webserver=6952:6952
 )
@@ -112,7 +110,7 @@ check() { # <stack> <what must hold> <jq filter printing each offender>
 }
 
 # The uid:gid a service is set to run as: user:, or the image's PUID/PGID or
-# UID/GID (Syncthing's, Minecraft's), or "" for the image's own.
+# UID/GID, or "" for the image's own.
 runs_as='((.value.environment // {}) as $env
           | .value.user // (if $env.PUID then "\($env.PUID):\($env.PGID)"
                            elif $env.UID then "\($env.UID):\($env.GID)" else "" end))'
