@@ -22,8 +22,10 @@ sys.path.insert(0, str(REPO / "roles/stacks/filter_plugins"))
 sys.path.insert(0, str(REPO / "roles/zfs/test_plugins"))
 sys.path.insert(0, str(REPO / "roles/users/test_plugins"))
 sys.path.insert(0, str(REPO / "roles/users/filter_plugins"))
+sys.path.insert(0, str(REPO / "roles/pve/filter_plugins"))
 
 import pushover_e2ee  # noqa: E402
+import pve  # noqa: E402
 import renumber  # noqa: E402
 import stacks  # noqa: E402
 import users  # noqa: E402
@@ -549,6 +551,90 @@ esac
     def test_unknown_option(self):
         result, _ = self.run_unlock("--now")
         self.assertEqual(result.returncode, 2)
+
+
+class PveVms(unittest.TestCase):
+    """roles/pve's VM list: its check, qm's arguments, and the options it puts back."""
+
+    def nexus_vms(self):
+        import yaml
+
+        return yaml.safe_load((REPO / "inventory/host_vars/nexus.yml").read_text())["pve_vms"]
+
+    def test_nexus_list_is_valid(self):
+        self.assertEqual(pve.pve_vm_errors(self.nexus_vms()), [])
+
+    def test_docker_gpu(self):
+        vm = {v["name"]: v for v in self.nexus_vms()}["docker-gpu"]
+        self.assertEqual(vm["options"]["memory"], 65536)
+        self.assertEqual(vm["options"]["balloon"], 0)
+        self.assertEqual({vm["options"]["hostpci0"], vm["options"]["hostpci1"]},
+                         {"0000:03:00.0,pcie=1", "0000:04:00.0,pcie=1"})
+
+    def test_errors(self):
+        good = {"vmid": 100, "name": "a", "create": {"scsi0": "guests:8"}, "options": {"cores": 2},
+                "requires_mounts": ["/mnt/x"]}
+        self.assertEqual(pve.pve_vm_errors([good]), [])
+        cases = [
+            ({**good, "vmid": 99}, "vmid"),
+            ({**good, "vmid": True}, "vmid"),
+            ({**good, "name": "A b"}, "name"),
+            ({**good, "options": {"scsi0": "guests:8"}}, "disk, NIC or drive"),
+            ({**good, "options": {"net0": "virtio"}}, "disk, NIC or drive"),
+            ({**good, "options": {"hookscript": "local:snippets/x"}}, "the role sets it"),
+            ({**good, "create": {"name": "x"}}, "the role sets it"),
+            ({**good, "options": {"cores": {"a": 1}}}, "single value"),
+            ({**good, "create": {"cores": 2}}, "both create and options"),
+            ({**good, "requires_mounts": ["relative"]}, "absolute paths"),
+            ({**good, "disks": []}, "unknown keys"),
+        ]
+        for vm, words in cases:
+            errors = pve.pve_vm_errors([vm])
+            self.assertTrue(any(words in e for e in errors), (vm, errors))
+        self.assertTrue(pve.pve_vm_errors([good, {**good, "name": "b"}]))
+        self.assertTrue(pve.pve_vm_errors([good, {**good, "vmid": 101}]))
+
+    def test_qm_args(self):
+        self.assertEqual(pve.pve_qm_args({"cores": 4, "onboot": True, "boot": "order=scsi0;ide2"}),
+                         ["--cores", "4", "--onboot", "1", "--boot", "order=scsi0;ide2"])
+
+    def test_changes(self):
+        want = {"name": "a", "cores": 12, "memory": 65536, "agent": "enabled=1", "hostpci0": "0000:03:00.0,pcie=1"}
+        have = {"name": "a", "cores": 12, "memory": "65536", "agent": "enabled=1",
+                "hostpci0": "pcie=1,0000:03:00.0", "scsi0": "guests:vm-100-disk-1,size=128G", "digest": "x"}
+        self.assertEqual(pve.pve_vm_changes(want, have), {})
+        self.assertEqual(pve.pve_vm_changes({**want, "memory": 32768}, have), {"memory": 32768})
+        self.assertEqual(pve.pve_vm_changes({**want, "onboot": 1}, have), {"onboot": 1})
+
+
+class PveGuard(unittest.TestCase):
+    """roles/pve's guard hookscript, with mountpoint faked."""
+
+    def run_guard(self, vmid, phase, mounts=None, mounted=()):
+        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (d / "bin").mkdir()
+        fake = "#!/bin/bash\ncase \" $FAKE_MOUNTED \" in *\" ${!#} \"*) exit 0 ;; esac\nexit 1\n"
+        (d / "bin/mountpoint").write_text(fake)
+        (d / "bin/mountpoint").chmod(0o755)
+        if mounts is not None:
+            (d / f"{vmid}.mounts").write_text("# comment\n" + "".join(f"{m}\n" for m in mounts))
+        env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}", PVE_GUARD_DIR=str(d),
+                   FAKE_MOUNTED=" ".join(mounted))
+        return subprocess.run(["bash", str(REPO / "roles/pve/files/pve-guard"), str(vmid), phase], env=env,
+                              capture_output=True, text=True, timeout=30)
+
+    def test_refuses_a_start_while_a_mount_is_missing(self):
+        result = self.run_guard(100, "pre-start", ["/mnt/a", "/mnt/b"], mounted=["/mnt/a"])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("/mnt/b", result.stderr)
+        self.assertNotIn("/mnt/a", result.stderr)
+
+    def test_allows_a_start_when_everything_is_mounted(self):
+        self.assertEqual(self.run_guard(100, "pre-start", ["/mnt/a", "/mnt/b"], mounted=["/mnt/a", "/mnt/b"]).returncode, 0)
+
+    def test_other_phases_and_vms_without_a_list_pass(self):
+        self.assertEqual(self.run_guard(100, "post-start", ["/mnt/a"]).returncode, 0)
+        self.assertEqual(self.run_guard(101, "pre-start").returncode, 0)
 
 
 class CiChanges(unittest.TestCase):

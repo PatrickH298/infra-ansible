@@ -1,5 +1,6 @@
 # What the Proxmox installer leaves to you: memory for the VMs, PCI
-# passthrough, directory mappings, and the unlock after a boot. The package
+# passthrough, directory mappings, the VMs themselves, and the unlock after a
+# boot. The package
 # sources are tasks/sources.yml, which runs before every other role.
 
 - name: Check the settings
@@ -129,6 +130,12 @@
   loop_control:
     label: "{{ item.key }}"
   when: pve_dir_mappings_have[item.key] | default([]) | sort != [pve_dir_map]
+
+# --- VMs ---------------------------------------------------------------------------
+
+- name: Create the VMs and keep their options
+  ansible.builtin.include_tasks: vms.yml
+  when: pve_vms | length > 0
 
 # --- Unlocking ---------------------------------------------------------------------
 

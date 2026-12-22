@@ -284,7 +284,22 @@ sets what the installer leaves to you:
 - the directory mappings the VMs share host datasets through
   (`pve_dir_mappings`, virtiofs): Ansible creates a missing one and corrects
   its path, and never removes one;
+- the VMs (`pve_vms`): Ansible creates a missing VM, stopped, with its disks,
+  NICs and CD drive (`create`), and puts its other options back on every run
+  (`options`). It never changes a disk or a NIC once the VM exists, and never
+  starts, stops or removes a VM. A change to a running VM's memory or devices
+  waits for its next start. The guest OS is installed by hand, from an ISO in
+  the CD drive (`ide2`);
+- the guard hookscript: before a VM with `requires_mounts` starts, it checks
+  that each path is a mount, and refuses the start otherwise. A locked dataset
+  is an empty directory, which virtiofs would share and the VM's stacks would
+  write into;
 - `nexus-unlock` and its service.
+
+docker-gpu is VM 100: 64 GiB of RAM, 12 cores, the B580 and its audio, a
+128 GiB system disk on `nvmepool/guests`, an 800 GiB disk on the scratch pool
+(which the guest encrypts itself), and the shares `nexus-nvme` and
+`nexus-hdd`, on VLAN 2.
 
 **Unlocking after a boot.** `nexus-unlock` loads the key of each encryption
 root in `pve_unlock_roots` (all with nvmepool's passphrase), mounts the

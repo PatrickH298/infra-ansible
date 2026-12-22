@@ -1,0 +1,31 @@
+#!/bin/bash
+# Managed by Ansible (roles/pve).
+#
+# Proxmox's hookscript for the VMs in pve_vms with requires_mounts: it runs at
+# each phase of a VM's life, as hookscript <vmid> <phase>. Before a start, it
+# refuses one whose datasets are not mounted, since virtiofs would share the
+# empty directories under them, and the VM's stacks would write there.
+# /etc/pve-guard/<vmid>.mounts lists them, one per line.
+
+set -Eeuo pipefail
+
+# The tests use their own (tests/test_units.py).
+DIR=${PVE_GUARD_DIR:-/etc/pve-guard}
+
+vmid=${1:?usage: pve-guard <vmid> <phase>}
+phase=${2:?usage: pve-guard <vmid> <phase>}
+[ "$phase" = pre-start ] || exit 0
+
+list=$DIR/$vmid.mounts
+[ -f "$list" ] || exit 0
+
+missing=()
+while IFS= read -r path; do
+	case $path in '' | '#'*) continue ;; esac
+	mountpoint -q -- "$path" || missing+=("$path")
+done <"$list"
+
+if [ "${#missing[@]}" -gt 0 ]; then
+	echo "pve-guard: VM $vmid stays off, not mounted: ${missing[*]}. Unlock first: sudo nexus-unlock" >&2
+	exit 1
+fi

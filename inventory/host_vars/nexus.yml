@@ -38,3 +38,43 @@ pve_vfio_softdeps: [xe, i915, snd_hda_intel]
 pve_dir_mappings:
   nexus-nvme: /mnt/nvmepool/encrypted-parent
   nexus-hdd: /mnt/hddpool
+
+# The VMs (roles/pve/defaults/main.yml explains each key). Ansible creates a
+# missing one, stopped, and keeps its options; the guest OS is installed by
+# hand from the ISO put in ide2.
+pve_vms:
+  # The Docker VM: the stacks, with the B580 (host_vars/docker-gpu.yml).
+  - vmid: 100
+    name: docker-gpu
+    create:
+      efidisk0: guests:1,efitype=4m,pre-enrolled-keys=0
+      # The system disk on nvmepool/guests (encrypted with nvmepool).
+      scsi0: guests:128,discard=on,iothread=1,ssd=1
+      # Its scratch disk, on the scratch LVM-thin pool, unencrypted on the
+      # host: the guest encrypts it (LUKS) and mounts it at /mnt/scratch.
+      scsi1: scratch:800,discard=on,iothread=1,ssd=1
+      # VLAN 2, the internet-reachable services' network: 10.10.10.10.
+      net0: virtio,bridge=vmbr0,tag=2
+      ide2: none,media=cdrom
+    options:
+      ostype: l26
+      machine: q35
+      bios: ovmf
+      cpu: host
+      cores: 12
+      # 64 GiB, pinned by the passthrough: no ballooning.
+      memory: 65536
+      balloon: 0
+      scsihw: virtio-scsi-single
+      hostpci0: "0000:03:00.0,pcie=1"
+      hostpci1: "0000:04:00.0,pcie=1"
+      # The datasets at the same paths as on the host.
+      virtiofs0: dirid=nexus-nvme
+      virtiofs1: dirid=nexus-hdd
+      agent: enabled=1
+      onboot: 1
+      startup: order=2
+      boot: order=scsi0;ide2
+    requires_mounts:
+      - /mnt/nvmepool/encrypted-parent
+      - /mnt/hddpool/encrypted-parent
