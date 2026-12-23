@@ -4,8 +4,7 @@
 # every key true (a push to main, the weekly run, a run by hand).
 #
 #   ansible   the end-to-end test: anything but stacks/, the inventory,
-#             files/, docs and examples, which the lint job checks, and
-#             images/, which has its own workflow
+#             files/, docs and examples, which the lint job checks
 #   <group>   stacks/<group>'s compose checks and smoke tests (stacks-<group>.yml):
 #             its directory, its workflow, or a stack its tests use
 #
@@ -37,7 +36,7 @@ else
       .github/workflows/stacks-*.yml)
         g=${path#.github/workflows/stacks-}; g=${g%.yml}
         [ -z "${run[$g]+x}" ] || run[$g]=true ;;
-      inventory/* | files/* | docs/* | examples/* | images/* | *.md | renovate.json | .github/workflows/*) ;;
+      inventory/* | files/* | docs/* | examples/* | *.md | renovate.json | .github/workflows/*) ;;
       *) run[ansible]=true ;;
     esac
   done

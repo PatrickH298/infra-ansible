@@ -436,8 +436,6 @@ class CiChanges(unittest.TestCase):
         self.assertEqual(self.run_on("roles/stacks/tasks/up.yml"), {"ansible"})
         self.assertEqual(self.run_on("README.md", "roles/stacks/README.md", "inventory/host_vars/panda.yml",
                                      "docs/firewall.md", "stacks/README.md"), set())
-        # images/ has its own workflow (step-ca-image.yml).
-        self.assertEqual(self.run_on("images/step-ca-uid/Dockerfile"), set())
 
     def test_ci_itself_and_all(self):
         everything = self.run_on(args=["--all"])

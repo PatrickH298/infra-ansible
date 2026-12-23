@@ -18,8 +18,9 @@ America/New_York and by hand:
 Nexus is not one of them any more. It ran Proxmox VE, with the stacks in a
 VM, docker-gpu, and both were managed here; NixOS replaced both, and Nexus
 now manages itself from its own repository, with its own copy of the stacks
-that were stacks/nexus. What only those two hosts used is gone (README.md,
-"Nexus"), except `images/step-ca-uid`, the image Nexus's step-ca stack runs.
+that were stacks/nexus and the build of their step-ca image. What only
+those two hosts used is gone (README.md, "Nexus"): add nothing for Nexus
+here.
 
 Related repositories:
 - **cloud-infra**: Terraform, and the minimal `user_data`.

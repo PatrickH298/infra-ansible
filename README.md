@@ -270,12 +270,9 @@ longer connects to it.
 
 What only those two hosts used is gone too: the Proxmox VE, NUT and ZFS
 roles, the stacks' ZFS datasets, the storage and VM host settings, `infra-run
-pve-cycle` and `stacks/nexus`. This repository's history has them, as of
-December 2026.
-
-One part stays: `images/step-ca-uid`, the step-ca image that Nexus's step-ca
-stack runs. `.github/workflows/step-ca-image.yml` builds it and publishes it
-to GHCR.
+pve-cycle`, `stacks/nexus`, and the build of the step-ca image Nexus runs,
+which Nexus's own repository builds now. This repository's history has them,
+as of December 2026.
 
 ## Backups
 
