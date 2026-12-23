@@ -1,210 +1,24 @@
 name: CI
 
-# One workflow for the whole repository, so one required check covers it:
-# "CI passed", at the end. A pull request runs only the jobs its paths need
-# (ci/changes.sh); a push to main, the weekly run and a run by hand run all.
+# Scratch branch only, never merged: a diagnostic for the traefik-internal
+# smoke test's "address already in use" at its first start.
 on:
-  pull_request:
-  push:
-    branches: [main]
-  # Weekly, to notice upstream changes (a tag or digest gone from a registry)
-  # that break a stack while nothing in the repository changed.
-  schedule:
-    - cron: "23 7 * * 2"
-  # Also how authentik-upstream.yml starts CI on the commit it pushes.
   workflow_dispatch:
 
-# Nothing by default; each job asks for what it needs.
 permissions: {}
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  changes:
-    name: What changed
+  diag:
+    name: Diagnose port binding
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      ansible: ${{ steps.paths.outputs.ansible }}
-      authentik: ${{ steps.paths.outputs.authentik }}
-      ip-valet: ${{ steps.paths.outputs.ip-valet }}
-      panda: ${{ steps.paths.outputs.panda }}
-      traefik-crowdsec: ${{ steps.paths.outputs.traefik-crowdsec }}
-      traefik-internal: ${{ steps.paths.outputs.traefik-internal }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # A pull request's merge commit and its first parent, the base.
-          fetch-depth: 2
-
-      - name: The jobs the changed paths need
-        id: paths
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT" = pull_request ]; then
-            git diff --name-only HEAD^1 HEAD | ci/changes.sh | tee -a "$GITHUB_OUTPUT"
-          else
-            ci/changes.sh --all | tee -a "$GITHUB_OUTPUT"
-          fi
-
-  lint:
-    name: Lint and checks
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Install the tools (versions and hashes pinned in ci/requirements.txt)
-        run: |
-          python3 -m venv "$RUNNER_TEMP/lint"
-          "$RUNNER_TEMP/lint/bin/pip" install --quiet --require-hashes -r ci/requirements.txt
-          echo "$RUNNER_TEMP/lint/bin" >> "$GITHUB_PATH"
-
-      - name: Install the collections (pinned in requirements.yml)
-        run: |
-          ansible-galaxy collection install -r requirements.yml -p "$RUNNER_TEMP/collections" >/dev/null
-          echo "ANSIBLE_COLLECTIONS_PATH=$RUNNER_TEMP/collections" >> "$GITHUB_ENV"
-
-      - name: yamllint
-        run: yamllint --strict .
-
-      - name: ansible-lint
-        run: ansible-lint
-
-      - name: shellcheck
-        run: shellcheck bootstrap/*.sh tests/*.sh roles/*/files/* ci/*.sh stacks/*/ci/*.sh
-
-      - name: actionlint
-        run: actionlint
-
-      - name: zizmor (GitHub Actions security)
-        run: zizmor --persona regular .github/workflows
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Unit tests
-        run: python -m unittest discover -s tests -p 'test_*.py' -v
-
-      - name: Syntax of every playbook
-        run: |
-          for p in playbooks/*.yml; do
-            ansible-playbook -i inventory --syntax-check "$p"
-          done
-
-      - name: The real inventory (stack lists, maintenance order), with placeholder vault values
-        run: |
-          grep -rhoE '\bvault_[a-z0-9_]+' inventory roles | sort -u | sed 's/$/: ci-placeholder/' > "$RUNNER_TEMP/vault.yml"
-          ansible-playbook -i inventory playbooks/check.yml -e @"$RUNNER_TEMP/vault.yml"
-
-      - name: Every src in the inventory is a directory with a compose file
-        run: |
-          grep -rhoE '^ *src: stacks/[^ #]+' inventory | sed 's/^ *src: //' | sort -u | while read -r dir; do
-            ls "$dir"/compose.y*ml >/dev/null || { echo "::error::$dir has no compose file"; exit 1; }
-          done
-
-      - name: Vendored CrowdSec items are unmodified (stacks/traefik-crowdsec/crowdsec/authentik/SHA256SUMS)
-        working-directory: stacks/traefik-crowdsec/crowdsec/authentik
-        run: sha256sum --check --strict SHA256SUMS
-
-      - name: stacks/authentik/upstream/compose.yml is authentik's file, unmodified
-        working-directory: stacks/authentik
-        run: |
-          version=$(grep -m1 -oE 'AUTHENTIK_TAG:-[^}]+' upstream/compose.yml)
-          version=${version#AUTHENTIK_TAG:-}
-          curl --fail --silent --show-error --proto '=https' --retry 3 --max-time 60 \
-            "https://raw.githubusercontent.com/goauthentik/authentik/version/$version/lifecycle/container/compose.yml" \
-            | cmp - upstream/compose.yml
-
-      - name: The authentik outpost is not newer than authentik
-        run: stacks/ip-valet/ci/check-outpost-version.sh
-
-  # Runs alongside the lint job rather than after it: the jobs are
-  # independent, and waiting would add the lint job's time to every run.
-  end-to-end:
-    name: End-to-end (Debian 13 containers)
-    needs: changes
-    if: needs.changes.outputs.ansible == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: What Pi has (README.md, "Setting up Pi")
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q python3-yaml python3-cryptography python3-venv rsync bind9-dnsutils openssh-client
-
-      - name: Run the end-to-end test
-        run: tests/run.sh
-
-  # Each group of stacks: its compose checks and smoke tests, in its own
-  # workflow (stacks-<group>.yml), run from its directory.
-  authentik:
-    name: "Stacks: authentik"
-    needs: changes
-    if: needs.changes.outputs.authentik == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/stacks-authentik.yml # zizmor: ignore[self-repository] actionlint 1.7.12 does not know the $/ form yet
-
-  ip-valet:
-    name: "Stacks: ip-valet"
-    needs: changes
-    if: needs.changes.outputs.ip-valet == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/stacks-ip-valet.yml # zizmor: ignore[self-repository] actionlint 1.7.12 does not know the $/ form yet
-
-  panda:
-    name: "Stacks: panda"
-    needs: changes
-    if: needs.changes.outputs.panda == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/stacks-panda.yml # zizmor: ignore[self-repository] actionlint 1.7.12 does not know the $/ form yet
-
-  traefik-crowdsec:
-    name: "Stacks: traefik-crowdsec"
-    needs: changes
-    if: needs.changes.outputs.traefik-crowdsec == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/stacks-traefik-crowdsec.yml # zizmor: ignore[self-repository] actionlint 1.7.12 does not know the $/ form yet
-
-  traefik-internal:
-    name: "Stacks: traefik-internal"
-    needs: changes
-    if: needs.changes.outputs.traefik-internal == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/stacks-traefik-internal.yml # zizmor: ignore[self-repository] actionlint 1.7.12 does not know the $/ form yet
-
-  # The one required check: every job above passed, or was not needed.
-  passed:
-    name: CI passed
-    if: always()
-    needs: [changes, lint, end-to-end, authentik, ip-valet, panda, traefik-crowdsec, traefik-internal]
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Every job passed or was skipped
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
-          jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")' <<<"$RESULTS" >/dev/null
+      - name: Docker versions
+        run: docker version && docker compose version && docker pull -q busybox:1.37
+      - name: Run the repro
+        run: ci/diag/repro.sh

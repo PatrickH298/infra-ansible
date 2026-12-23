@@ -1,0 +1,18 @@
+services:
+  s:
+    image: busybox:1.37
+    command: sleep 300
+    ports: ["80:8080", "443:8443", "48000:48000"]
+    networks:
+      default: {gw_priority: 1}
+      aaa: {}
+      internal-net: {}
+networks:
+  default:
+    name: diag-default
+    enable_ipv6: true
+  aaa:
+    name: aaa-diag
+  internal-net:
+    name: diag-internal
+    internal: true
