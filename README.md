@@ -42,8 +42,8 @@ IP addresses are fine here.
 | --- | --- |
 | `inventory/hosts.yml` | The hosts and their addresses |
 | `inventory/group_vars/`, `host_vars/` | Settings: maintenance order, stacks per host, backups |
-| `playbooks/` | `daily`, `sync`, `sync-stacks`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`, `pve-cycle`; `fetch` and `check`, which infra-run runs first |
-| `roles/` | `base`, `data_disk`, `docker`, `pve`, `users`, `sshd`, `heartbeat`, `nut`, `borg`, `zfs`, `upgrade`, `stacks`, `control` |
+| `playbooks/` | `daily`, `sync`, `sync-stacks`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`; `fetch` and `check`, which infra-run runs first |
+| `roles/` | `base`, `data_disk`, `docker`, `users`, `sshd`, `heartbeat`, `borg`, `upgrade`, `stacks`, `control` |
 | `bin/infra-run` | What Pi runs: order, dependencies, notifications ([Runs](#runs)) |
 | `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
 | `bootstrap/first-login.sh` | Creates the `admin` and `ansible` users on a host Ansible does not manage yet |
@@ -264,15 +264,18 @@ replaced, not restored, so it needs no copy.
 
 Until December 2026, Nexus ran Proxmox VE with docker-gpu, its Docker VM, and
 this repository managed both. NixOS replaced both: Nexus now manages itself
-from its own repository, with its own copy of the stacks in `stacks/nexus`
-and `stacks/traefik-internal`, its snapshots and its Borg backup. Pi no
+from its own repository, with its own copy of what was `stacks/nexus` and of
+`stacks/traefik-internal`, its snapshots, its Borg backup and its UPS. Pi no
 longer connects to it.
 
-What only those two hosts used is still here, with no host, until a later
-change removes it: `roles/pve`, `roles/nut`, `roles/zfs`, the `storage_host`
-and `vm_host` settings, `infra-run pve-cycle`, and `stacks/nexus` itself.
-Their settings are explained in their roles' `defaults/main.yml`, and how
-they ran in this file's history.
+What only those two hosts used is gone too: the Proxmox VE, NUT and ZFS
+roles, the stacks' ZFS datasets, the storage and VM host settings, `infra-run
+pve-cycle` and `stacks/nexus`. This repository's history has them, as of
+December 2026.
+
+One part stays: `images/step-ca-uid`, the step-ca image that Nexus's step-ca
+stack runs. `.github/workflows/step-ca-image.yml` builds it and publishes it
+to GHCR.
 
 ## Backups
 
@@ -411,7 +414,8 @@ From then on, `infra-run` is on the PATH and the timer runs the daily run.
 
 ## Taking over a host at home
 
-Panda was taken over in place, and so were Nexus and docker-gpu before NixOS:
+Panda was taken over in place, and so were Nexus and docker-gpu before NixOS
+replaced them:
 
 1. On the host, as root: `bootstrap/first-login.sh` (above), which creates
    `ansible` with Pi's key.
@@ -520,8 +524,7 @@ tests/run.sh
 
 CI (`.github/workflows/ci.yml`) runs yamllint, ansible-lint (production
 profile), shellcheck, actionlint, zizmor, the unit tests, `playbooks/check.yml`
-against the real inventory, and the end-to-end test. The ZFS helper is tested
-separately on GitHub's runner with file-backed pools. Each group of stacks has
+against the real inventory, and the end-to-end test. Each group of stacks has
 its compose checks and smoke tests in `.github/workflows/stacks-<group>.yml`
 ([stacks/README.md](stacks/README.md)).
 

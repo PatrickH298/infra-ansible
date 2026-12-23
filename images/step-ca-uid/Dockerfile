@@ -5,7 +5,8 @@
 #
 # .github/workflows/step-ca-image.yml builds it on every pull request and
 # publishes it, tagged with step-ca's version, when this file changes on main.
-# Renovate proposes new step-ca releases here.
+# Renovate proposes new step-ca releases here. Nexus's step-ca stack, in
+# Nexus's own repository, pins what this publishes.
 FROM smallstep/step-ca:0.31.0@sha256:6ff9152b060fda4002b866be24f483d2ec306e73ddcf5be7a6b0dea0c4da296a
 USER root
 RUN cp /usr/local/bin/step-ca /tmp/s && mv -f /tmp/s /usr/local/bin/step-ca \

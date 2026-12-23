@@ -1,18 +1,18 @@
 name: step-ca image
 
-# Builds ghcr.io/patrickh298/step-ca-uid from stacks/nexus/step-ca/Dockerfile: on a pull
+# Builds ghcr.io/patrickh298/step-ca-uid from images/step-ca-uid/Dockerfile: on a pull
 # request that changes it (build and check only), and on main (also publish,
-# tagged with step-ca's version from the FROM line, and latest). The step-ca
-# stack pins what this publishes.
+# tagged with step-ca's version from the FROM line, and latest). Nexus's
+# step-ca stack, in Nexus's own repository, pins what this publishes.
 on:
   pull_request:
     paths:
-      - stacks/nexus/step-ca/Dockerfile
+      - images/step-ca-uid/Dockerfile
       - .github/workflows/step-ca-image.yml
   push:
     branches: [main]
     paths:
-      - stacks/nexus/step-ca/Dockerfile
+      - images/step-ca-uid/Dockerfile
       - .github/workflows/step-ca-image.yml
   workflow_dispatch:
 
@@ -42,19 +42,19 @@ jobs:
       - name: step-ca's version, from the FROM line
         id: version
         run: |
-          version=$(sed -nE 's|^FROM smallstep/step-ca:([^@]+)@sha256:.*|\1|p' stacks/nexus/step-ca/Dockerfile)
+          version=$(sed -nE 's|^FROM smallstep/step-ca:([^@]+)@sha256:.*|\1|p' images/step-ca-uid/Dockerfile)
           if [ -z "$version" ]; then
-            echo "stacks/nexus/step-ca/Dockerfile: no FROM smallstep/step-ca:<version>@sha256:<digest> line"
+            echo "images/step-ca-uid/Dockerfile: no FROM smallstep/step-ca:<version>@sha256:<digest> line"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Build
-        run: docker build --pull --tag step-ca-uid:ci stacks/nexus/step-ca
+        run: docker build --pull --tag step-ca-uid:ci images/step-ca-uid
 
       # The reason for this image: step-ca as shipped carries a file
       # capability, and the kernel refuses to run it in a container with no
-      # capabilities and no-new-privileges, as the stack runs it.
+      # capabilities and no-new-privileges, as Nexus's stack runs it.
       - name: step-ca runs with no capabilities and no-new-privileges
         run: |
           docker run --rm --user 24184:24184 --cap-drop ALL --security-opt no-new-privileges:true \

@@ -7,8 +7,8 @@ the host's inventory. The smallest working example is
 ## The contract
 
 1. **A network shared with Traefik alone.** Add it to the host's
-   `compose.override.yaml` (Panda's and Nexus's in infra-ansible; on Nexus, a
-   private application's in infra-private's `compose.private.yaml`;
+   `compose.override.yaml` (Panda's in infra-ansible; Nexus's, and on Nexus
+   a private application's `compose.private.yaml`, in Nexus's own repository;
    [`compose.override.example.yaml`](../compose.override.example.yaml)
    explains each setting), then join it from the one container that serves
    HTTP, declared external, and name it in `traefik.docker.network`.

@@ -2,8 +2,9 @@
 
 CA certificates for endpoints that only accept clients presenting a
 certificate (mutual TLS). Everything here except this README is ignored by
-git: the inventory places each host's files (on Nexus,
-`traefik/client-ca/holderhub.pem`; [docs/deploying.md](../../docs/deploying.md)).
+git: each host's settings place its files (on Nexus,
+`traefik/client-ca/holderhub.pem`, from its own repository;
+[docs/deploying.md](../../docs/deploying.md)).
 
 | `.env` setting | Defines the TLS option | Trusting |
 | --- | --- | --- |

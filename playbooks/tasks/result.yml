@@ -13,7 +13,6 @@
         'message': infra_failed_message | default(''),
         'backup_failed': infra_backup_failed | default(false),
         'backup_message': infra_backup_message | default(''),
-        'backup_method': backup_method | default('borg'),
         'needs_reboot': upgrade_needs_reboot | default(false),
         'rebooted': upgrade_rebooted | default(false),
         'reboot_last': maintenance_reboot_last | default(false),

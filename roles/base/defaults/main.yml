@@ -23,8 +23,3 @@ base_packages:
   - tmux
 # More packages for one host or group.
 base_packages_extra: []
-# A Proxmox VE VM with the agent option on: Proxmox shuts the VM down through
-# the agent (qm shutdown, and the host's own shutdown). Without a running
-# agent the shutdown times out, and the host's own shutdown then stops the VM
-# hard.
-base_qemu_guest_agent: false

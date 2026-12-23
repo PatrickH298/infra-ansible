@@ -14,7 +14,7 @@ addresses are not static and are not used between them.
 | --- | --- | --- |
 | Pi | 10.10.40.45 | Runs Ansible; nothing connects to it but people |
 | Panda | 10.10.10.2 | Technitium DNS for Nexus and Pi; on several VLANs, this is the address Ansible and DNS use |
-| Nexus | 10.10.10.10 | NixOS, which manages it from its own repository, not Ansible: the stacks of stacks/nexus, their snapshots and Borg. It took the address of docker-gpu, the Proxmox VM that ran them before; `docker-gpu.holderhub.net` is still the home connection's public address (cloudflareddns) |
+| Nexus | 10.10.10.10 | NixOS, which manages it from its own repository, not Ansible: its stacks, their snapshots and Borg. It took the address of docker-gpu, the Proxmox VM that ran them before; `nexus.holderhub.net` is the home connection's public address (cloudflareddns) |
 | Authentik | 18.217.128.50 | Lightsail VM; its firewall is Terraform in cloud-infra |
 | Bytebandit | 3.150.102.119 | Lightsail VM; same |
 
@@ -28,7 +28,7 @@ addresses are not static and are not used between them.
 | Nexus | Panda | UDP and TCP 53 | Its DNS. Nexus shares Panda's subnet (10.10.10.0/24): only if the firewall filters inside it |
 | Pi | Internet | TCP 443 | GitHub (this repository, ssh-pubkeys, any stack repository), PyPI and Ansible Galaxy (Ansible itself), Pushover, healthchecks.io |
 | Pi | GitHub (github.com) | TCP 22 | infra-private, over SSH with its deploy key: pulls, and pushes vault edits |
-| Pi, Panda, Nexus | Internet | TCP 23 | Borg, to each host's Storage Box sub-account (Nexus: the one docker-gpu used) |
+| Pi, Panda, Nexus | Internet | TCP 23 | Borg, to each host's Storage Box sub-account |
 | Pi, Panda, Nexus | Internet | TCP 80 and 443 | Package updates (Debian, Docker, Raspberry Pi OS; on Nexus, NixOS's binary cache and the flake's inputs on GitHub), container images, the healthchecks.io heartbeat; on Nexus, Pushover too; on Panda and Nexus, also Traefik's certificate (Let's Encrypt, and Cloudflare's API for DNS-01); on Nexus, the services its stacks use (below) |
 | Nexus | GitHub (github.com) | TCP 22 | Its own repository, over SSH with its deploy key: comin fetches it to deploy each change |
 | Panda | Its usual resolver | UDP and TCP 53 | Panda resolves through the router, not itself |
@@ -49,9 +49,9 @@ inventory).
 
 ## Nexus's services
 
-What Nexus's public stacks serve and use (its copies of stacks/traefik-internal
-and stacks/nexus). The private stacks' connections are documented with them,
-outside this repository.
+What Nexus's stacks that were public here serve and use (its copy of
+stacks/traefik-internal, and the stacks that were stacks/nexus). The private
+stacks' connections are documented with them, outside this repository.
 
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |

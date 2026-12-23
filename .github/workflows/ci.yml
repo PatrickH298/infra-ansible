@@ -32,7 +32,6 @@ jobs:
       ansible: ${{ steps.paths.outputs.ansible }}
       authentik: ${{ steps.paths.outputs.authentik }}
       ip-valet: ${{ steps.paths.outputs.ip-valet }}
-      nexus: ${{ steps.paths.outputs.nexus }}
       panda: ${{ steps.paths.outputs.panda }}
       traefik-crowdsec: ${{ steps.paths.outputs.traefik-crowdsec }}
       traefik-internal: ${{ steps.paths.outputs.traefik-internal }}
@@ -152,29 +151,6 @@ jobs:
       - name: Run the end-to-end test
         run: tests/run.sh
 
-  zfs:
-    name: ZFS snapshot helper
-    needs: changes
-    if: needs.changes.outputs.ansible == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install ZFS, and Ansible (pinned with hashes in ci/requirements.txt)
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q zfsutils-linux python3-apt
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes -r ci/requirements.txt
-
-      - name: Test zfs-maint, the stacks' dataset step and the zfs role on file-backed pools
-        run: sudo ANSIBLE_PLAYBOOK="$RUNNER_TEMP/venv/bin/ansible-playbook" tests/zfs.sh
-
   # Each group of stacks: its compose checks and smoke tests, in its own
   # workflow (stacks-<group>.yml), run from its directory.
   authentik:
@@ -192,15 +168,6 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/stacks-ip-valet.yml # zizmor: ignore[self-repository] actionlint 1.7.12 does not know the $/ form yet
-
-  nexus:
-    name: "Stacks: nexus"
-    needs: changes
-    if: needs.changes.outputs.nexus == 'true'
-    permissions:
-      contents: read
-      packages: read # authenticated pulls from GHCR (stacks-nexus.yml)
-    uses: ./.github/workflows/stacks-nexus.yml # zizmor: ignore[self-repository] actionlint 1.7.12 does not know the $/ form yet
 
   panda:
     name: "Stacks: panda"
@@ -230,7 +197,7 @@ jobs:
   passed:
     name: CI passed
     if: always()
-    needs: [changes, lint, end-to-end, zfs, authentik, ip-valet, nexus, panda, traefik-crowdsec, traefik-internal]
+    needs: [changes, lint, end-to-end, authentik, ip-valet, panda, traefik-crowdsec, traefik-internal]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

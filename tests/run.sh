@@ -196,8 +196,6 @@ on panda sh -c 'groupadd -g 1234 admin && useradd -m -u 1234 -g admin -G audio,u
 on panda install -d /var/spool/cron/crontabs
 on panda install -m 0600 -o admin /dev/null /var/spool/cron/crontabs/admin
 on pi useradd -m -u 1235 -g users -s /bin/bash admin
-# Pi's UPS is NUT's dummy driver, which reads this file (ups_reads, below).
-on pi sh -c 'install -d -m 0755 /etc/nut-test && printf "battery.charge: 100\nbattery.runtime: 3600\nups.status: OL\n" >/etc/nut-test/ups.dev'
 admin_before=$(on panda getent shadow admin | cut -d: -f2)
 # Panda's default user logs in with its own key: locked, not disabled.
 ssh-keygen -q -t ed25519 -N '' -C debian -f "$TEST_WORK/keys/debian"
@@ -235,15 +233,6 @@ last_result() { # <host>: the newest result file of that host
 result_field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$(last_result "$1")" "$2"; }
 running() { on "$1" docker ps --filter "label=com.docker.compose.project=$2" --filter status=running -q | grep -c . || true; }
 pushovers() { grep -c '"/pushover"' "$TEST_WORK/requests.jsonl" 2>/dev/null || true; }
-ups_reads() { # <charge> <runtime> <status>: what pi's dummy UPS reports from now on
-  on pi sh -c "printf 'battery.charge: %s\nbattery.runtime: %s\nups.status: %s\n' $1 $2 $3 >/etc/nut-test/ups.dev"
-}
-within() { # <seconds> <host> <command>...: until the command succeeds there
-  local seconds=$1 host=$2
-  shift 2
-  for _ in $(seq "$seconds"); do on "$host" "$@" && return 0; sleep 1; done
-  return 1
-}
 
 # --- scenarios ---------------------------------------------------------------------------
 
@@ -266,7 +255,7 @@ on pi pkill -u admin || fail "nothing ran as pi's admin"
 [[ $(on pi id -u admin) == 1235 ]] || fail "check mode changed admin's uid"
 [[ $(result_field pi backup_failed) == False ]] ||
   fail "check mode on a new host reported a failed backup: $(result_field pi backup_message)"
-for f in /etc/systemd/system/heartbeat.timer /etc/systemd/system/infra-daily.timer /usr/local/sbin/borg-run /etc/nut; do
+for f in /etc/systemd/system/heartbeat.timer /etc/systemd/system/infra-daily.timer /usr/local/sbin/borg-run; do
   on pi test -e "$f" && fail "check mode on a new host wrote $f"
 done
 pass "check mode on a new host: passes, leaves the backup to the real run, writes nothing"
@@ -372,35 +361,6 @@ on pi systemctl cat infra-daily.timer | grep -q 'OnCalendar=\*-\*-\* 05:00:00 Am
 checkouts=$(find "$INFRA_CACHE_DIR/repos/stacks" -mindepth 1 -maxdepth 1 -type d | wc -l)
 ((checkouts == 2)) || fail "expected 2 checkouts, one per repository, found $checkouts"
 pass "daily run: every host ok, backups taken, pings sent, no notification"
-
-step "Low battery shuts the host down and asks the UPS to power off"
-# The daily run's own check passed: the UPS answers and upsmon is logged in.
-# upsd answers this host only.
-[[ $(on pi upsc ups@127.0.0.1 ups.status) == OL ]] || fail "the UPS does not read on mains power"
-[[ $(on pi ss -Hltn 'sport = :3493' | awk '{print $4}') == 127.0.0.1:3493 ]] || fail "upsd listens beyond 127.0.0.1"
-# A short outage: on battery, neither threshold reached.
-ups_reads 95 2400 OB
-sleep 15
-on pi test -e /run/nut-test-shutdown && fail "upsmon shut the host down with the battery far from low"
-# On battery, with 40% and 50 minutes left: low by nut_low_charge (50), though
-# the UPS itself sets no low-battery flag.
-ups_reads 40 3000 OB
-within 60 pi test -e /run/nut-test-shutdown || fail "upsmon did not shut the host down: $(on pi upsc ups@127.0.0.1 ups.status)"
-[[ $(on pi upsc ups@127.0.0.1 ups.status) == *LB* ]] || fail "the driver did not raise low battery"
-on pi test -e /etc/killpower || fail "upsmon did not ask for the UPS to power off"
-# Mains power back. upsd keeps the forced shutdown until it starts again, and
-# upsmon, started again, clears the flag.
-ups_reads 100 3600 OL
-on pi rm /run/nut-test-shutdown
-on pi systemctl restart nut-driver@ups.service nut-server.service nut-monitor.service
-within 10 pi test ! -e /etc/killpower || fail "upsmon kept the power-off flag after a start"
-# Plenty of charge, too little runtime: low by nut_low_runtime (600).
-ups_reads 90 300 OB
-within 60 pi test -e /run/nut-test-shutdown || fail "upsmon did not shut the host down with 5 minutes left"
-ups_reads 100 3600 OL
-on pi rm /run/nut-test-shutdown
-on pi systemctl restart nut-driver@ups.service nut-server.service nut-monitor.service
-pass "a short outage leaves the host up; low charge or low runtime shuts it down and asks the UPS to power off"
 
 step "Sync deploys only what changed"
 # A new setting for web, and a new commit of its repository; proxy takes a
@@ -638,7 +598,7 @@ infra_run status | grep -q 'panda=unreachable(stacks-up ok)' || fail "infra-run 
 pass "panda lost after the stop: its stack started again by stacks-up, and recorded"
 
 step "A host whose daily Borg backup is off"
-# borg_daily: false, as on Nexus while its first backup runs by hand: the
+# borg_daily: false, as while a first backup runs by hand: the
 # client is still set up (/etc/borg is moved away, so that it shows), but the
 # daily run makes no backup, says so, and the rest of it goes on.
 mkdir -p "$TEST_WORK/inventory-borgoff"

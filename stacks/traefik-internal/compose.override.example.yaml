@@ -2,10 +2,10 @@
 # by Traefik and that application alone.
 #
 # On a host, compose.override.yaml is not in this repository (it is ignored by
-# git): infra-ansible places it from the host's inventory, Panda's from
-# infra-ansible and Nexus's from infra-ansible too, with its private
-# applications' networks in a second file, compose.private.yaml, from
-# infra-private (docs/deploying.md). COMPOSE_FILE
+# git): on Panda, infra-ansible places it from the inventory
+# (docs/deploying.md). Nexus's comes from its own repository, with its
+# private applications' networks in a second file, compose.private.yaml.
+# COMPOSE_FILE
 # in .env lists it last; Compose ignores the file when COMPOSE_FILE is set and
 # does not name it. `docker compose config --networks` shows what is in effect.
 #

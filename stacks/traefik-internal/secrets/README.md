@@ -7,8 +7,9 @@ directory except this README is ignored by git.
 | --- | --- |
 | `cf_dns_api_token` | Cloudflare API token for the wildcard certificate |
 
-On Nexus and Panda, infra-ansible writes the token from the vault to
-`/srv/secrets/traefik/cf_dns_api_token` on the host, owned by Traefik's uid
+On Panda, infra-ansible writes the token from the vault to
+`/srv/secrets/traefik/cf_dns_api_token` on the host (on Nexus, its own
+repository writes it, the same way), owned by Traefik's uid
 (24180) with mode 0400, and places `secrets/cf_dns_api_token` here as a link
 to it ([docs/deploying.md](../docs/deploying.md)). Outside Swarm, Compose
 bind-mounts the file with its permissions from the host, so the owner must be

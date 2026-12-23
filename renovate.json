@@ -31,13 +31,6 @@
       "description": "Versions annotated with a '# renovate:' comment in the ingress's compose files, such as the Traefik CrowdSec plugin",
       "managerFilePatterns": ["/^stacks/traefik-crowdsec/(.+/)?compose[^/]*\\.ya?ml$/", "/^stacks/traefik-crowdsec/overlays/[^/]+\\.ya?ml$/"],
       "matchStrings": ["#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*[A-Za-z0-9_]+:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"]
-    },
-    {
-      "customType": "regex",
-      "description": "The curl image stacks/nexus/ci/smoke-test.sh checks the stacks with",
-      "managerFilePatterns": ["/^stacks/nexus/ci/smoke-test\\.sh$/"],
-      "matchStrings": ["curl_image=(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]{64})"],
-      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [
@@ -65,16 +58,6 @@
       "enabled": false
     },
     {
-      "description": "Immich's server and machine learning move together",
-      "matchPackageNames": ["ghcr.io/immich-app/immich-server", "ghcr.io/immich-app/immich-machine-learning"],
-      "groupName": "Immich"
-    },
-    {
-      "description": "Immich's database image changes only by hand, with Immich's release notes",
-      "matchPackageNames": ["ghcr.io/immich-app/postgres"],
-      "enabled": false
-    },
-    {
       "description": "authentik and its outposts: patches for the running release line apart from the next line. Merge authentik's update (stacks/authentik) first: an outpost must never be newer than the server (the lint job checks ip-valet's)",
       "matchPackageNames": ["ghcr.io/goauthentik/server", "ghcr.io/goauthentik/proxy"],
       "separateMinorPatch": true
@@ -85,7 +68,7 @@
       "groupName": "ip-valet images"
     },
     {
-      "description": "Traefik on Panda and Nexus: one pull request",
+      "description": "Traefik on Panda: one pull request",
       "matchPackageNames": ["traefik"],
       "matchFileNames": ["stacks/traefik-internal/**"],
       "groupName": "Traefik (internal)"

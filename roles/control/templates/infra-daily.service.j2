@@ -8,5 +8,5 @@ After=network-online.target
 Type=oneshot
 User={{ control_user }}
 ExecStart=/usr/local/bin/infra-run daily
-# Every host, one after another, Nexus's Borg run included.
+# Every host, one after another, their Borg backups included.
 TimeoutStartSec=12h

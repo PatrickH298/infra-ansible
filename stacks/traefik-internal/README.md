@@ -7,9 +7,10 @@ port-forwarded from the internet; the internet-facing ingress on the cloud VMs
 is [traefik-crowdsec](../traefik-crowdsec).
 
 One repository, both hosts. [infra-ansible](../..)
-deploys it as each host's first stack, daily at 05:00 or with
-`infra-run sync <host>`. Everything that differs between the hosts comes from
-their inventory: the `.env` settings, which overlays to load, and the files it
+deploys it as Panda's first stack, daily at 05:00 or with
+`infra-run sync panda`. Nexus, on NixOS since December 2026, runs a copy
+from its own repository, which takes each change here by hand. Everything
+that differs between the hosts comes from their settings: the `.env` settings, which overlays to load, and the files it
 places beside the compose file. Applications are not defined here. Each runs
 from its own compose project, on a network it shares with Traefik alone, and
 describes its routes with labels.
@@ -76,17 +77,15 @@ describes its routes with labels.
 The inventory entries, the files each host needs and the move from the
 hand-built stacks: [docs/deploying.md](docs/deploying.md).
 
-**Nexus's private applications stay private.** Their networks are in
-`compose.private.yaml`, which lives in infra-private, never here; Nexus's
-public applications (nexus-pub) have theirs in infra-ansible. Nothing in this
-repository names an application on Nexus: keep it that way in examples, tests
-and commit messages.
+**Nexus's private applications stay private.** Their networks are in Nexus's
+own repository, never here. Nothing in this repository names an application
+on Nexus: keep it that way in examples, tests and commit messages.
 
 ## Documentation
 
 | | |
 | --- | --- |
-| [docs/deploying.md](docs/deploying.md) | infra-ansible inventory entries for both hosts, the files and secrets they place, prerequisites, the move from the hand-built stacks |
+| [docs/deploying.md](docs/deploying.md) | Panda's infra-ansible inventory entry, the files and secrets it places, prerequisites, the move from the hand-built stacks |
 | [docs/adding-a-service.md](docs/adding-a-service.md) | The contract for applications: a network, labels, trusted addresses, the middlewares on offer |
 | [docs/operations.md](docs/operations.md) | Verifying, logs, certificates, client certificates, host-specific configuration, failure modes, troubleshooting |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents working here (`CLAUDE.md` links to it) |
