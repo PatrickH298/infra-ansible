@@ -1,11 +1,11 @@
-# Deploying on Panda and Nexus
+# Deploying on Panda
 
-infra-ansible deploys this repository on both hosts as stack `traefik`:
+infra-ansible deploys this repository on Panda as stack `traefik`:
 Compose project `traefik`, in `/opt/stacks/traefik`, first in each host's
 list, so it starts first and stops last ([roles/stacks/README.md](../../../roles/stacks/README.md)
-there explains every key). This page has each host's entry, what the entries
-need in infra-ansible and infra-private, and the move from the hand-built
-stacks.
+there explains every key). This page has its entry, what the entry needs in
+infra-ansible and infra-private, and the move from the hand-built stacks,
+which Nexus made too.
 
 ## Panda
 
@@ -47,82 +47,23 @@ The ACME volume is the named volume `traefik_acme`, under
 
 ## Nexus
 
-Nexus's private stacks are in infra-private, but this one is public, so its
-entry goes in infra-ansible, `inventory/host_vars/docker-gpu.yml` (Nexus's
-Docker VM), first under `stacks`. `stacks` run before `private_stacks`, so Traefik creates the
-networks before any application needs them. Its networks come from two files:
-Nexus's public applications' (nexus-pub) in infra-ansible, and its private
-applications' in infra-private, so no public repository names a private one.
+Nexus ran this stack from infra-ansible until December 2026, with the
+`mtls-entrypoint`, `dashboard` and `bind-volumes` overlays. NixOS runs it
+there now, from a copy in Nexus's own repository, and this repository's
+history has the entry it had.
 
-```yaml
-stacks:
-  - name: traefik
-    repo: ..
-    ref: main
-    wait_timeout: 300
-    # traefik-internal's .env.example explains every setting.
-    env: |
-      COMPOSE_FILE=compose.yaml:overlays/mtls-entrypoint.yaml:overlays/dashboard.yaml:overlays/bind-volumes.yaml:compose.override.yaml:compose.private.yaml
-      ACME_DNS_DOMAIN=holderhub.net
-      # The stack's own dataset (bind-volumes overlay).
-      VOLUME_DIR=/mnt/nvmepool/encrypted-parent/docker-volumes/traefik
-      # Port 48000 accepts only certificates from the holderhub CA.
-      MTLS_ENTRYPOINT_CA=holderhub
-      DASHBOARD_HOST=traefik.holderhub.net
-      DASHBOARD_MIDDLEWARES=personalallowlist@file,authentik@file
-      AUTHENTIK_OUTPOST_URL=http://authentik-proxy-outpost:9000
-    files:
-      # The networks Traefik shares with each application, in two files:
-      # nexus-pub's applications here, the private stacks' in infra-private.
-      - path: compose.override.yaml
-        src: files/nexus/traefik/compose.override.yaml
-      - path: compose.private.yaml
-        private_src: files/nexus/traefik/compose.private.yaml
-      # The holderhub client CA: root and intermediate certificates, public.
-      - path: traefik/client-ca/holderhub.pem
-        src: files/nexus/holderhub-client-ca.pem
-      - path: secrets/cf_dns_api_token
-        link: /srv/secrets/traefik/cf_dns_api_token
-    datasets:
-      - name: nvmepool/encrypted-parent/docker-volumes/traefik
-        dirs:
-          # The ACME volume's directory, owned as volume-init leaves it
-          # (overlays/bind-volumes.yaml says why).
-          - path: acme
-            owner: "24180"
-            group: "24180"
-            mode: "0700"
-    host_dirs:
-      - path: /srv/secrets
-        mode: "0700"
-      - path: /srv/secrets/traefik
-        mode: "0700"
-    secrets:
-      # Cloudflare token for Nexus only: Zone / Zone / Read and
-      # Zone / DNS / Edit on holderhub.net (secrets/README.md here).
-      - path: /srv/secrets/traefik/cf_dns_api_token
-        owner: 24180
-        group: 24180
-        content: "{{ vault_cloudflare_dns_token }}"
-```
+### Fixed subnets and Docker's automatic address pools
 
-### Nexus prerequisites
-
-**The dataset.** `nvmepool/encrypted-parent/docker-volumes/traefik`, listed
-under the entry's `datasets`: the hand-built stack already uses it, and
-Ansible creates it only if it is missing.
-
-**Docker's automatic address pools.** The networks in Nexus's
-`compose.override.yaml` with a fixed subnet (where an application trusts
-Traefik's address) use subnets inside Docker's default pools (`172.17.0.0/16`
-to `172.31.0.0/16`). Docker gives the first automatic network the next free
+A host whose `compose.override.yaml` gives a network a fixed subnet (where
+an application trusts Traefik's address) must keep Docker's automatic
+networks away from it. Docker's default pools are `172.17.0.0/16` to
+`172.31.0.0/16`, and it gives the first automatic network the next free
 `/16`, so if any automatic network is created first, for example Traefik's
 own, a fixed subnet inside that `/16` fails with *Pool overlaps with other
 one on this address space*. Compose creates a stack's networks in no fixed
 order, and every daily run removes and recreates them: tested with Docker's
 defaults, Nexus's configuration failed this way on every attempt, and with
-the setting below it came up every time. Keep automatic networks out of
-those ranges in infra-ansible's `inventory/host_vars/docker-gpu.yml`:
+the setting below it came up every time. In the host's inventory:
 
 ```yaml
 # Automatic Docker networks from 172.20.0.0/14 only, in /24s: the fixed
@@ -135,10 +76,10 @@ docker_daemon_extra:
 
 Choose a base that overlaps no fixed subnet and nothing on the LAN. The
 docker role writes the whole `/etc/docker/daemon.json`. Before the first
-real run, `infra-run daily --check nexus` shows its diff: carry over anything
-Nexus's current file sets that still matters (`data-root`, existing pools).
+real run, `infra-run daily --check <host>` shows its diff: carry over anything
+the host's current file sets that still matters (`data-root`, existing pools).
 
-## Shared by both hosts
+## For every host
 
 ### Traefik's uid
 
@@ -161,15 +102,12 @@ getent group 24180
 | Path | Contents |
 | --- | --- |
 | `files/panda/traefik/compose.override.yaml` | Panda's application networks |
-| `files/nexus/traefik/compose.override.yaml` | The networks of Nexus's public applications (nexus-pub) |
-| `files/nexus/holderhub-client-ca.pem` | The holderhub root and intermediate CA certificates, concatenated: `cat holderhub-root.crt holderhub-intermediate.crt` (both from the hand-built stack's `certs` directory on Nexus) |
 
 ### infra-private
 
 | Path | Contents |
 | --- | --- |
-| `files/nexus/traefik/compose.private.yaml` | The networks of Nexus's private applications. Private: it names them. With none behind Traefik, `networks: {}` |
-| `inventory/host_vars/panda/vault.yml`, `inventory/host_vars/docker-gpu/vault.yml` | `vault_cloudflare_dns_token`, each host's own (add it to the vault table in infra-private's README) |
+| `inventory/host_vars/panda/vault.yml` | `vault_cloudflare_dns_token`, Panda's own (add it to the vault table in infra-private's README) |
 
 Make one Cloudflare token per host ([secrets/README.md](../secrets/README.md)),
 limited to the home connection's public addresses, and revoke the token the
@@ -310,8 +248,9 @@ project name, it also replaces the new stack's containers), and
 
 - **Updates**: Renovate proposes each image update as a pull request, and
   none merges itself: review it, then merge. Only CI tooling merges itself.
-  A merged change reaches both hosts at the next daily run, or at once with
-  `infra-run sync <host>`.
+  A merged change reaches Panda at the next daily run, or at once with
+  `infra-run sync panda`. Nexus's copy takes it by hand, in Nexus's own
+  repository.
 - **A setting**: change the host's `env` in the inventory and sync. A changed
   `.env` changes Traefik's container configuration, so the sync recreates it.
 - **A dynamic configuration file** (`traefik/dynamic/*.yaml`): Traefik

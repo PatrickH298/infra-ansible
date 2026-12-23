@@ -19,11 +19,10 @@ REPO_RE = re.compile(r"^(https://|ssh://|file:///)\S+$")
 REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 RELPATH_RE = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._/-]*$")
 ABSPATH_RE = re.compile(r"^/\S+$")
-DATASET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]*(/[A-Za-z0-9_.:-]+)+$")
 MOUNTPOINT_RE = re.compile(r"^(/[A-Za-z0-9._-]+)+$")
 STACK_KEYS = {
     "name", "repo", "ref", "path", "src", "private_src", "wait_timeout", "env", "files", "host_dirs", "secrets", "preserve",
-    "mounts", "datasets", "shared_datasets",
+    "mounts",
 }
 FILE_SOURCES = ("src", "private_src", "link")
 STACK_SOURCES = ("repo", "src", "private_src")
@@ -140,40 +139,6 @@ def stack_errors(stacks):
             errors.append(f"{label}: every entry of mounts must be a mountpoint: an absolute path other than /, "
                           "without a trailing /")
 
-        for key in ("datasets", "shared_datasets"):
-            for entry in stack.get(key) or []:
-                ds = entry.get("name") if isinstance(entry, dict) else None
-                if not isinstance(ds, str) or not DATASET_RE.match(ds):
-                    errors.append(f"{label}: every entry of {key} needs the name of a dataset inside a pool")
-                    continue
-                if key == "shared_datasets" and "properties" in entry:
-                    errors.append(f"{label}, {ds}: a shared dataset is created by hand, so it takes no properties")
-                if not isinstance(entry.get("properties", {}), dict):
-                    errors.append(f"{label}, {ds}: properties must be a mapping")
-                for d in entry.get("dirs") or []:
-                    path = d.get("path") if isinstance(d, dict) else d
-                    if not _relpath_ok(path):
-                        errors.append(f"{label}, {ds}: dirs must be relative paths inside the dataset")
-
-    # A dataset that belongs to one stack is created by Ansible; one that
-    # several stacks use is shared, and created by hand.
-    owners = {}
-    for stack in stacks:
-        if not isinstance(stack, dict):
-            continue
-        for entry in stack.get("datasets") or []:
-            if isinstance(entry, dict) and isinstance(entry.get("name"), str):
-                owners.setdefault(entry["name"], []).append(stack.get("name"))
-    for ds, names in owners.items():
-        if len(names) > 1:
-            errors.append(f"dataset {ds}: listed under datasets by {', '.join(map(str, names))}; "
-                          "a dataset several stacks use goes under shared_datasets, created by hand")
-    for stack in stacks:
-        if not isinstance(stack, dict):
-            continue
-        for entry in stack.get("shared_datasets") or []:
-            if isinstance(entry, dict) and entry.get("name") in owners:
-                errors.append(f"dataset {entry['name']}: both a stack's own (datasets) and shared (shared_datasets)")
     return errors
 
 

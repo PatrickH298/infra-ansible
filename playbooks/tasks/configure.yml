@@ -1,14 +1,6 @@
 # The roles every run applies, so a host that drifts is put back. The setup
 # run applies them to a new VM; the daily run re-applies them.
 
-# On a Proxmox VE host, the package sources come first: roles/base's apt
-# update would fail on the enterprise sources the installer adds.
-- name: Proxmox VE's package sources
-  ansible.builtin.include_role:
-    name: pve
-    tasks_from: sources
-  when: pve_enabled | default(false)
-
 - name: Base system
   ansible.builtin.include_role:
     name: base
@@ -23,11 +15,6 @@
     name: docker
   when: docker_enabled | default(true)
 
-- name: Proxmox VE
-  ansible.builtin.include_role:
-    name: pve
-  when: pve_enabled | default(false)
-
 - name: Login users and their keys
   ansible.builtin.include_role:
     name: users
@@ -40,28 +27,12 @@
   ansible.builtin.include_role:
     name: heartbeat
 
-- name: The UPS (NUT)
-  ansible.builtin.include_role:
-    name: nut
-  when: nut_enabled | default(false)
-
 # A host with nothing worth keeping (backup_method: none) has no Borg repository and
-# no Borg secrets in the vault. A VM whose datasets are its host's
-# (storage_host) has its snapshots taken and its Borg run there: both roles
-# are applied there, with the VM's settings.
+# no Borg secrets in the vault.
 - name: Borg client
   ansible.builtin.include_role:
     name: borg
-    apply:
-      delegate_to: "{{ storage_host | default(inventory_hostname) }}"
   when: backup_method | default('borg') != 'none'
-
-- name: ZFS snapshots
-  ansible.builtin.include_role:
-    name: zfs
-    apply:
-      delegate_to: "{{ storage_host | default(inventory_hostname) }}"
-  when: backup_method | default('borg') == 'zfs'
 
 - name: The control node's tools
   ansible.builtin.include_role:

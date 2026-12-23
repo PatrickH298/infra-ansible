@@ -7,7 +7,6 @@ import base64
 import gzip
 import importlib.machinery
 import importlib.util
-import json
 import os
 import shutil
 import subprocess
@@ -19,17 +18,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "bin"))
 sys.path.insert(0, str(REPO / "roles/stacks/filter_plugins"))
-sys.path.insert(0, str(REPO / "roles/zfs/test_plugins"))
 sys.path.insert(0, str(REPO / "roles/users/test_plugins"))
 sys.path.insert(0, str(REPO / "roles/users/filter_plugins"))
-sys.path.insert(0, str(REPO / "roles/pve/filter_plugins"))
 
 import pushover_e2ee  # noqa: E402
-import pve  # noqa: E402
 import renumber  # noqa: E402
 import stacks  # noqa: E402
 import users  # noqa: E402
-import zfs  # noqa: E402
 
 
 def load_infra_run():
@@ -135,93 +130,6 @@ class InfraRunOrder(unittest.TestCase):
         self.assertIn("unlock over SSH", sent[0][1])
         self.assertNotIn("unlock", sent[1][1])
 
-    # No host in the inventory is a Proxmox VE host or a VM any more: these
-    # give infra-run one of each.
-    PVE = {"pve": {"pve_enabled": True, "maintenance_unlock_over_ssh": True}, "vm": {"vm_host": "pve"}}
-    PVE_ORDER = [("panda", []), ("vm", ["panda"]), ("pve", ["panda"])]
-
-    def with_pve(self):
-        self.infra_run.host_setting = lambda host, key, default=None: self.PVE.get(host, {}).get(key, default)
-        self.infra_run.maintenance_order = lambda: self.PVE_ORDER
-
-    def test_a_vm_and_its_host_reboot_in_the_cycle(self):
-        # A VM never reboots alone, and its host reboots with its VMs: both
-        # notices name the reboot cycle, which waits for the host's unlock.
-        self.with_pve()
-        sent = []
-        self.infra_run.pushover = lambda title, text, **kw: sent.append((title, text))
-        order = self.infra_run.maintenance_order()
-        base = {"status": "ok", "needs_reboot": True, "reboot_last": False}
-        self.infra_run.daily_notifications(order, dict(base, host="vm"))
-        self.infra_run.daily_notifications(order, dict(base, host="pve", unlock_over_ssh=True))
-        self.assertEqual([t for t, _ in sent], ["vm needs a reboot", "pve needs a reboot"])
-        for _, text in sent:
-            self.assertIn("infra-run pve-cycle pve", text)
-            self.assertIn("unlock it over SSH", text)
-            self.assertNotIn("stacks-down", text)
-
-    def test_vm_guests(self):
-        self.with_pve()
-        self.assertEqual(self.infra_run.vm_guests("pve"), ["vm"])
-        self.assertEqual(self.infra_run.vm_guests("panda"), [])
-
-    def test_no_host_is_a_proxmox_host_now(self):
-        self.assertIsNone(self.infra_run.host_setting("panda", "pve_enabled"))
-        self.assertIsNone(self.infra_run.host_setting("no-such-host", "pve_enabled"))
-
-    def cycle(self, guests, fail=None):
-        """Runs pve_cycle with run_host faked: fail maps (playbook, host) to
-        the failed result's step. Returns the playbooks run, in order."""
-        import contextlib
-        import io
-
-        calls = []
-
-        def run_host(name, host, run_dir, extra=(), result_file=None):
-            calls.append(f"{name} {host}")
-            step = (fail or {}).get((name, host))
-            return {"host": host, "status": "failed" if step else "ok", "step": step or ""}
-
-        self.infra_run.run_host = run_host
-        with contextlib.redirect_stderr(io.StringIO()) as err:
-            rc = self.infra_run.pve_cycle("h", guests, Path("/nonexistent"))
-        return rc, calls, err.getvalue()
-
-    def test_cycle_stops_the_stacks_last_first_and_starts_them_first_first(self):
-        rc, calls, _ = self.cycle(["a", "b"])
-        self.assertEqual(rc, 0)
-        self.assertEqual(calls, ["stacks-down b", "stacks-down a", "pve-cycle h", "stacks-up a", "stacks-up b"])
-
-    def test_cycle_never_reboots_after_a_failed_stop(self):
-        rc, calls, _ = self.cycle(["a", "b"], fail={("stacks-down", "a"): "stop"})
-        self.assertEqual(rc, 1)
-        self.assertEqual(calls, ["stacks-down b", "stacks-down a", "stacks-up a", "stacks-up b"])
-
-    def test_cycle_failed_before_the_reboot_starts_the_stacks_again(self):
-        for step in ("shutdown", "connect"):
-            rc, calls, _ = self.cycle(["a"], fail={("pve-cycle", "h"): step})
-            self.assertEqual(rc, 1)
-            self.assertEqual(calls, ["stacks-down a", "pve-cycle h", "stacks-up a"])
-
-    def test_cycle_failed_before_the_unlock_says_what_to_run(self):
-        for step in ("reboot", "unlock"):
-            rc, calls, err = self.cycle(["a"], fail={("pve-cycle", "h"): step})
-            self.assertEqual(rc, 1)
-            self.assertEqual(calls, ["stacks-down a", "pve-cycle h"])
-            self.assertIn("infra-run stacks-up a", err)
-
-    def test_cycle_failed_after_the_unlock_still_starts_the_stacks(self):
-        # A VM that did not come back fails the cycle's last step: the
-        # others' stacks still start.
-        rc, calls, _ = self.cycle(["a", "b"], fail={("pve-cycle", "h"): "start"})
-        self.assertEqual(rc, 1)
-        self.assertEqual(calls[-2:], ["stacks-up a", "stacks-up b"])
-
-    def test_cycle_reports_a_stack_that_did_not_come_back(self):
-        rc, calls, _ = self.cycle(["a", "b"], fail={("stacks-up", "a"): "health"})
-        self.assertEqual(rc, 1)
-        self.assertEqual(calls[-2:], ["stacks-up a", "stacks-up b"])
-
     def test_unreachable_notice_says_whether_the_stacks_run(self):
         # A host lost during the daily run may have its stacks stopped:
         # infra-run starts them again (recover_stacks), and the Pushover says
@@ -276,20 +184,13 @@ class StackList(unittest.TestCase):
         errors = stacks.stack_errors([self.good(files=[{"path": ".env", "src": "a"}])])
         self.assertTrue(errors)
 
-    def test_datasets(self):
-        own = {"name": "nvmepool/encrypted-parent/docker-volumes/immich", "dirs": ["db", {"path": "cache", "mode": "0750"}]}
-        shared = {"name": "hddpool/encrypted-parent/group-replicated", "dirs": ["immich"]}
-        self.assertEqual(stacks.stack_errors([self.good(datasets=[own], shared_datasets=[shared])]), [])
-        # Two stacks with the same own dataset: it is a shared one.
-        errors = stacks.stack_errors([self.good(datasets=[own]), self.good(name="other", datasets=[own])])
-        self.assertTrue(any("shared_datasets" in e for e in errors))
-        # Shared datasets are made by hand: no properties.
-        errors = stacks.stack_errors([self.good(shared_datasets=[dict(shared, properties={"recordsize": "1M"})])])
-        self.assertTrue(errors)
-        # A path, or a pool alone, is not a dataset inside a pool.
-        self.assertTrue(stacks.stack_errors([self.good(datasets=[{"name": "/mnt/nvmepool/x"}])]))
-        self.assertTrue(stacks.stack_errors([self.good(datasets=[{"name": "nvmepool"}])]))
-        self.assertTrue(stacks.stack_errors([self.good(datasets=[dict(own, dirs=["../escape"])])]))
+    def test_datasets_are_gone(self):
+        # Only Nexus had ZFS datasets, and NixOS manages it now: a stack
+        # that still lists one is refused, not silently left without it.
+        own = {"name": "pool/encrypted/example", "dirs": ["data"]}
+        for key in ("datasets", "shared_datasets"):
+            errors = stacks.stack_errors([self.good(**{key: [own]})])
+            self.assertTrue(any(key in e for e in errors), key)
 
     def test_mounts(self):
         self.assertEqual(stacks.stack_errors([self.good(mounts=["/mnt/scratch", "/mnt/a-b/c_d.e"])]), [])
@@ -370,18 +271,10 @@ class HostKeys(unittest.TestCase):
         self.assertTrue(found, "no synchronize task found: the test reads the wrong files")
 
 
-class ZfsNested(unittest.TestCase):
-    def test_nested(self):
-        self.assertTrue(zfs.zfs_nested(("pool/a", "pool/a/b")))
-        self.assertFalse(zfs.zfs_nested(("pool/a", "pool/ab")))
-        self.assertFalse(zfs.zfs_nested(("pool/a", "pool/a")))
-
-
 class DailyBorgSwitch(unittest.TestCase):
-    """With borg_daily false, playbooks/daily.yml makes no Borg backup: with
-    the apps stopped, or (Nexus) from the snapshot."""
+    """With borg_daily false, playbooks/daily.yml makes no Borg backup."""
 
-    def test_both_backups_depend_on_borg_daily(self):
+    def test_the_backup_depends_on_borg_daily(self):
         import yaml
 
         def walk(node, conditions):
@@ -398,51 +291,9 @@ class DailyBorgSwitch(unittest.TestCase):
                     yield from walk(node.get(key, []), here)
 
         found = dict(walk(yaml.safe_load((REPO / "playbooks/daily.yml").read_text()), []))
-        self.assertEqual(set(found), {"borg", "zfs"})
+        self.assertEqual(set(found), {"borg"})
         for role, conditions in found.items():
             self.assertTrue(any("borg_daily" in str(c) for c in conditions), f"{role}'s backup ignores borg_daily")
-
-
-class StorageHost(unittest.TestCase):
-    """On a VM whose datasets are its host's (storage_host), every zfs and
-    Borg step runs on that host: a snapshot or a zfs create in the VM would
-    fail, or touch the wrong machine."""
-
-    def includes(self, node):
-        if isinstance(node, list):
-            for item in node:
-                yield from self.includes(item)
-        elif isinstance(node, dict):
-            include = node.get("ansible.builtin.include_role")
-            if include and include.get("name") in ("borg", "zfs"):
-                yield node["name"], include
-            for key in ("tasks", "block", "rescue", "always"):
-                yield from self.includes(node.get(key, []))
-
-    def test_borg_and_zfs_run_on_the_storage_host(self):
-        import yaml
-
-        found = []
-        for playbook in ("playbooks/daily.yml", "playbooks/sync.yml", "playbooks/tasks/configure.yml"):
-            for name, include in self.includes(yaml.safe_load((REPO / playbook).read_text())):
-                found.append(name)
-                if playbook == "playbooks/daily.yml" and include.get("tasks_from") == "backup" and include["name"] == "borg":
-                    # Borg with the apps stopped reads borg_paths on the host
-                    # itself; check.yml refuses a storage_host there.
-                    continue
-                delegate = include.get("apply", {}).get("delegate_to", "")
-                self.assertIn("storage_host", delegate, f"{playbook}: {name}")
-        self.assertEqual(len(found), 6, found)
-
-    def test_every_zfs_command_of_the_dataset_step_runs_there(self):
-        import yaml
-
-        tasks = yaml.safe_load((REPO / "roles/stacks/tasks/datasets.yml").read_text())
-        block = [t for t in tasks if "block" in t][0]["block"]
-        zfs = [t for t in block if "zfs" in str(t.get("ansible.builtin.command", "")) or "ansible.builtin.script" in t]
-        self.assertEqual(len(zfs), 4)
-        for task in zfs:
-            self.assertEqual(task.get("delegate_to"), "{{ stacks_storage_host }}", task["name"])
 
 
 class LoginUids(unittest.TestCase):
@@ -564,199 +415,6 @@ class CollectKeys(unittest.TestCase):
         self.assertEqual(bad.stdout, "")
 
 
-class NexusUnlock(unittest.TestCase):
-    """roles/pve's nexus-unlock, with zfs, clevis and pvesh faked."""
-
-    FAKE_ZFS = r"""#!/bin/bash
-state=$FAKE_STATE
-case $1 in
-get)
-  if grep -qxF -- "${!#}" "$state/loaded" 2>/dev/null; then echo available; else echo unavailable; fi ;;
-load-key)
-  root=${!#}; pass=$(cat); echo "load-key $root $2" >>"$state/calls"
-  [ "$pass" = "$FAKE_PASS" ] || { echo "Incorrect key provided" >&2; exit 255; }
-  [ "$2" = -n ] || echo "$root" >>"$state/loaded" ;;
-*) echo "zfs $*" >>"$state/calls" ;;
-esac
-"""
-
-    def run_unlock(self, *args, tang=None, jwe=True, loaded=()):
-        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        bin_dir, etc, state = d / "bin", d / "etc", d / "state"
-        for p in (bin_dir, etc, state):
-            p.mkdir()
-        fakes = {
-            "zfs": self.FAKE_ZFS,
-            "clevis": "#!/bin/bash\ncat >/dev/null\n[ -n \"${FAKE_TANG:-}\" ] || exit 1\nprintf %s \"$FAKE_TANG\"\n",
-            "pvesh": "#!/bin/bash\necho \"pvesh $*\" >>\"$FAKE_STATE/calls\"\n",
-            "id": "#!/bin/bash\necho 0\n",
-        }
-        for name, text in fakes.items():
-            (bin_dir / name).write_text(text)
-            (bin_dir / name).chmod(0o755)
-        (etc / "roots").write_text("# comment\nnvmepool\n\nhddpool/encrypted-parent\n")
-        if jwe:
-            (etc / "passphrase.jwe").write_text("jwe")
-        (state / "loaded").write_text("".join(f"{r}\n" for r in loaded))
-        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", FAKE_STATE=str(state),
-                   FAKE_PASS="right", FAKE_TANG=tang or "", NEXUS_UNLOCK_ETC=str(etc),
-                   NEXUS_UNLOCK_LOCK=str(d / "lock"))
-        # A session of its own: no terminal to ask on.
-        result = subprocess.run(["bash", str(REPO / "roles/pve/files/nexus-unlock"), *args], env=env,
-                                capture_output=True, text=True, start_new_session=True, timeout=60)
-        calls = (state / "calls").read_text().splitlines() if (state / "calls").exists() else []
-        return result, calls
-
-    def test_tang_unlocks_every_root_in_order_and_starts_the_vms(self):
-        result, calls = self.run_unlock(tang="right")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        node = os.uname().nodename.split(".")[0]
-        self.assertEqual(calls, ["load-key nvmepool -L", "load-key hddpool/encrypted-parent -L",
-                                 "zfs mount -a", f"pvesh create /nodes/{node}/startall"])
-
-    def test_a_loaded_root_is_left_alone(self):
-        result, calls = self.run_unlock("--tang", tang="right", loaded=["nvmepool"])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls[0], "load-key hddpool/encrypted-parent -L")
-
-    def test_wrong_passphrase_from_tang_asks_and_never_starts_the_vms(self):
-        result, calls = self.run_unlock(tang="wrong")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("no terminal", result.stderr)
-        self.assertFalse([c for c in calls if c.startswith("pvesh")])
-
-    def test_the_service_waits_quietly_without_a_clevis_file(self):
-        result, calls = self.run_unlock("--tang", jwe=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("unlock by hand", result.stderr)
-        self.assertEqual(calls, [])
-
-    def test_check_loads_nothing(self):
-        result, calls = self.run_unlock("--check")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("no terminal", result.stderr)
-        self.assertEqual(calls, [])
-
-    def test_unknown_option(self):
-        result, _ = self.run_unlock("--now")
-        self.assertEqual(result.returncode, 2)
-
-
-class PveVms(unittest.TestCase):
-    """roles/pve's VM list: its check, qm's arguments, and the options it puts back."""
-
-    def test_errors(self):
-        good = {"vmid": 100, "name": "a", "create": {"scsi0": "guests:8"}, "options": {"cores": 2},
-                "requires_mounts": ["/mnt/x"]}
-        self.assertEqual(pve.pve_vm_errors([good]), [])
-        cases = [
-            ({**good, "vmid": 99}, "vmid"),
-            ({**good, "vmid": True}, "vmid"),
-            ({**good, "name": "A b"}, "name"),
-            ({**good, "options": {"scsi0": "guests:8"}}, "disk, NIC or drive"),
-            ({**good, "options": {"net0": "virtio"}}, "disk, NIC or drive"),
-            ({**good, "options": {"hookscript": "local:snippets/x"}}, "the role sets it"),
-            ({**good, "create": {"name": "x"}}, "the role sets it"),
-            ({**good, "options": {"cores": {"a": 1}}}, "single value"),
-            ({**good, "create": {"cores": 2}}, "both create and options"),
-            ({**good, "requires_mounts": ["relative"]}, "absolute paths"),
-            ({**good, "disks": []}, "unknown keys"),
-        ]
-        for vm, words in cases:
-            errors = pve.pve_vm_errors([vm])
-            self.assertTrue(any(words in e for e in errors), (vm, errors))
-        self.assertTrue(pve.pve_vm_errors([good, {**good, "name": "b"}]))
-        self.assertTrue(pve.pve_vm_errors([good, {**good, "vmid": 101}]))
-
-    def test_qm_args(self):
-        self.assertEqual(pve.pve_qm_args({"cores": 4, "onboot": True, "boot": "order=scsi0;ide2"}),
-                         ["--cores", "4", "--onboot", "1", "--boot", "order=scsi0;ide2"])
-
-    def test_changes(self):
-        want = {"name": "a", "cores": 12, "memory": 65536, "agent": "enabled=1", "hostpci0": "0000:03:00.0,pcie=1"}
-        have = {"name": "a", "cores": 12, "memory": "65536", "agent": "enabled=1",
-                "hostpci0": "pcie=1,0000:03:00.0", "scsi0": "guests:vm-100-disk-1,size=128G", "digest": "x"}
-        self.assertEqual(pve.pve_vm_changes(want, have), {})
-        self.assertEqual(pve.pve_vm_changes({**want, "memory": 32768}, have), {"memory": 32768})
-        self.assertEqual(pve.pve_vm_changes({**want, "onboot": 1}, have), {"onboot": 1})
-
-
-    def test_shutdown_order(self):
-        # The reverse of Proxmox's start order: order=1 (dns, say) starts
-        # first and stops last; a VM with no order starts after those with
-        # one; one made by hand stops first.
-        vms = [
-            {"vmid": 100, "name": "docker-gpu", "options": {"startup": "order=2"}},
-            {"vmid": 101, "name": "dns", "options": {"startup": "order=1,up=30"}},
-            {"vmid": 102, "name": "spare", "options": {}},
-        ]
-        self.assertEqual(pve.pve_shutdown_order(vms, [100, 101, 102, 150]), [150, 102, 100, 101])
-        self.assertEqual(pve.pve_shutdown_order(vms, ["101"]), [101])
-        self.assertEqual(pve.pve_shutdown_order(vms, []), [])
-
-    def test_vmids_on(self):
-        vms = [
-            {"vmid": 100, "name": "a", "options": {"agent": "enabled=1", "onboot": 1}},
-            {"vmid": 101, "name": "b", "options": {"agent": 1, "onboot": True}},
-            {"vmid": 102, "name": "c", "options": {"agent": "1,type=virtio", "onboot": "0"}},
-            {"vmid": 103, "name": "d", "options": {"agent": "enabled=0"}},
-            {"vmid": 104, "name": "e", "options": {"agent": "type=virtio"}},
-        ]
-        self.assertEqual(pve.pve_vmids_on(vms, "agent"), [100, 101, 102])
-        self.assertEqual(pve.pve_vmids_on(vms, "onboot"), [100, 101])
-
-
-class PveGuard(unittest.TestCase):
-    """roles/pve's guard hookscript, with mountpoint faked."""
-
-    def run_guard(self, vmid, phase, mounts=None, mounted=()):
-        d = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        (d / "bin").mkdir()
-        fake = "#!/bin/bash\ncase \" $FAKE_MOUNTED \" in *\" ${!#} \"*) exit 0 ;; esac\nexit 1\n"
-        (d / "bin/mountpoint").write_text(fake)
-        (d / "bin/mountpoint").chmod(0o755)
-        if mounts is not None:
-            (d / f"{vmid}.mounts").write_text("# comment\n" + "".join(f"{m}\n" for m in mounts))
-        env = dict(os.environ, PATH=f"{d / 'bin'}:{os.environ['PATH']}", PVE_GUARD_DIR=str(d),
-                   FAKE_MOUNTED=" ".join(mounted))
-        return subprocess.run(["bash", str(REPO / "roles/pve/files/pve-guard"), str(vmid), phase], env=env,
-                              capture_output=True, text=True, timeout=30)
-
-    def test_refuses_a_start_while_a_mount_is_missing(self):
-        result = self.run_guard(100, "pre-start", ["/mnt/a", "/mnt/b"], mounted=["/mnt/a"])
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("/mnt/b", result.stderr)
-        self.assertNotIn("/mnt/a", result.stderr)
-
-    def test_allows_a_start_when_everything_is_mounted(self):
-        self.assertEqual(self.run_guard(100, "pre-start", ["/mnt/a", "/mnt/b"], mounted=["/mnt/a", "/mnt/b"]).returncode, 0)
-
-    def test_other_phases_and_vms_without_a_list_pass(self):
-        self.assertEqual(self.run_guard(100, "post-start", ["/mnt/a"]).returncode, 0)
-        self.assertEqual(self.run_guard(101, "pre-start").returncode, 0)
-
-
-class Nut(unittest.TestCase):
-    def test_upsmon_password_never_reaches_the_log(self):
-        # upsmon's password is made on the host and never leaves it: every
-        # task that reads or writes it hides its values and its diff.
-        import yaml
-
-        def tasks(items):
-            for task in items:
-                yield from tasks(task["block"]) if "block" in task else [task]
-
-        found = []
-        for task in tasks(yaml.safe_load((REPO / "roles/nut/tasks/main.yml").read_text())):
-            if "password" not in yaml.safe_dump({k: v for k, v in task.items() if k != "name"}):
-                continue
-            found.append(task["name"])
-            self.assertIs(task.get("no_log"), True, task["name"])
-            if "ansible.builtin.copy" in task or "ansible.builtin.template" in task:
-                self.assertIs(task.get("diff"), False, task["name"])
-        self.assertEqual(len(found), 3, found)
-
-
 class CiChanges(unittest.TestCase):
     """ci/changes.sh: which CI jobs a pull request's paths need."""
 
@@ -766,7 +424,7 @@ class CiChanges(unittest.TestCase):
         return {k for k, v in (line.split("=") for line in out.split()) if v == "true"}
 
     def test_a_stack_runs_its_group_only(self):
-        self.assertEqual(self.run_on("stacks/nexus/immich/compose.yaml"), {"nexus"})
+        self.assertEqual(self.run_on("stacks/panda/technitium/compose.yaml"), {"panda"})
         self.assertEqual(self.run_on(".github/workflows/stacks-panda.yml"), {"panda"})
 
     def test_groups_whose_tests_use_another_stack(self):

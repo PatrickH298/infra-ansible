@@ -46,7 +46,7 @@ keys_of() {
   printf '%s\n' "$keys"
 }
 
-# Proxmox VE's installer leaves sudo out.
+# Some installers leave sudo out (Proxmox VE's did).
 if ! command -v visudo >/dev/null; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q sudo
 fi

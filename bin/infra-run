@@ -19,9 +19,6 @@
                                     give every stack on one host (or only the
                                     ones named) new containers, from what is
                                     deployed, and check their health
-  infra-run pve-cycle HOST           reboot a Proxmox VE host with its VMs:
-                                    their stacks down, the VMs shut down, the
-                                    reboot, the unlock, the stacks up again
   infra-run fetch                   fetch every repository, nothing else
   infra-run status                  how the last runs went
   infra-run notify-test             send a test notification and pings
@@ -150,11 +147,6 @@ def host_setting(host, key, default=None):
     are not read)."""
     path = INVENTORY / "host_vars" / f"{host}.yml"
     return load_yaml(path).get(key, default) if path.is_file() else default
-
-
-def vm_guests(host):
-    """The hosts that are VMs on host (vm_host), in maintenance order."""
-    return [h for h, _ in maintenance_order() if host_setting(h, "vm_host") == host]
 
 
 def known_host(host):
@@ -493,25 +485,14 @@ def daily_notifications(order, result):
         pushover(f"{host} failed: {result.get('step') or 'daily run'}", f"Daily run, step {result.get('step') or '?'} failed. {detail}{skipped_text}".strip(), priority=1)
         return
     if result.get("backup_failed"):
-        if result.get("backup_method") == "zfs":
-            text = "Borg from the maintenance snapshot failed: {}. The apps are running."
-        else:
-            text = "Borg failed: {}. The upgrade was skipped; the apps are running."
+        text = "Borg failed: {}. The upgrade was skipped; the apps are running."
         pushover(f"{host}: backup failed", text.format(result.get("backup_message") or "see the journal"))
     if result.get("needs_reboot") and not result.get("reboot_last"):
-        # A VM reboots only with its host, and a Proxmox VE host with its VMs:
-        # the reboot cycle.
-        cycle = host_setting(host, "vm_host") or (host if host_setting(host, "pve_enabled") else None)
-        if cycle:
-            text = f"An update needs a reboot. infra-run pve-cycle {cycle} reboots {cycle} with its VMs" + (
-                ", and waits while you unlock it over SSH." if host_setting(cycle, "maintenance_unlock_over_ssh") else "."
-            )
-        else:
-            text = (
-                f"An update needs a reboot. infra-run stacks-down {host}, reboot"
-                + (", unlock over SSH" if result.get("unlock_over_ssh") else "")
-                + f", then infra-run stacks-up {host}."
-            )
+        text = (
+            f"An update needs a reboot. infra-run stacks-down {host}, reboot"
+            + (", unlock over SSH" if result.get("unlock_over_ssh") else "")
+            + f", then infra-run stacks-up {host}."
+        )
         pushover(f"{host} needs a reboot", text)
 
 
@@ -547,75 +528,6 @@ def cmd_single(args, argv):
         return 1
     print(f"\n{args.command} {host}: ok", file=sys.stderr)
     return 0
-
-
-def say(part, result):
-    """One line on stderr: how a part of a command went."""
-    detail = ": ".join(p for p in (result.get("step"), result.get("task"), result.get("message")) if p)
-    print(f"\n{part}: {result['status']}" + (f" ({detail})" if result["status"] != "ok" and detail else ""), file=sys.stderr)
-
-
-def pve_cycle(host, guests, run_dir):
-    """The reboot cycle (playbooks/pve-cycle.yml), with the stacks of the
-    host's VMs stopped before it, last first, and started after it, first
-    first. Returns 0 when every part went well."""
-
-    def stacks_up(names):
-        failed = []
-        for guest in names:
-            result = run_host("stacks-up", guest, run_dir)
-            say(f"stacks-up {guest}", result)
-            if result["status"] != "ok":
-                failed.append(guest)
-        return failed
-
-    stopped = []
-    for guest in reversed(guests):
-        # A stop that failed may still have stopped some stacks.
-        stopped.insert(0, guest)
-        result = run_host("stacks-down", guest, run_dir)
-        say(f"stacks-down {guest}", result)
-        if result["status"] != "ok":
-            print(f"\nNothing rebooted. Starting the stacks stopped so far again: {', '.join(stopped)}.", file=sys.stderr)
-            stacks_up(stopped)
-            return 1
-
-    result = run_host("pve-cycle", host, run_dir)
-    say(f"pve-cycle {host}", result)
-    if result["status"] != "ok":
-        # Before the reboot (or with no answer at all), the VMs it shut down
-        # were started again. After the unlock, a VM that did not come back
-        # fails the last step: the others' stacks start all the same. In
-        # between, the VMs wait for the unlock.
-        if result.get("step") in ("shutdown", "connect", "start"):
-            print(f"\nStarting the stacks of {host}'s VMs again.", file=sys.stderr)
-            stacks_up(guests)
-        else:
-            print(
-                f"\nOnce {host} is unlocked and its VMs run, start their stacks:"
-                + "".join(f"\n  infra-run stacks-up {g}" for g in guests),
-                file=sys.stderr,
-            )
-        return 1
-
-    failed = stacks_up(guests)
-    if failed:
-        return 1
-    print(f"\npve-cycle {host}: ok, rebooted with its VMs" + (f" ({', '.join(guests)} healthy)" if guests else ""), file=sys.stderr)
-    return 0
-
-
-def cmd_pve_cycle(args, argv):
-    host = known_host(args.host)
-    if not host_setting(host, "pve_enabled", False):
-        die(f"{host} is not a Proxmox VE host (pve_enabled)")
-    guests = vm_guests(host)
-    handle = prepare(argv, hosts=[host, *guests])  # noqa: F841 (the lock)
-    run_dir = new_run_dir(f"pve-cycle-{host}")
-    log("start", run="pve-cycle", host=host, guests=",".join(guests))
-    rc = pve_cycle(host, guests, run_dir)
-    log("finish", run="pve-cycle", host=host, status="ok" if rc == 0 else "failed")
-    return rc
 
 
 def cmd_fetch(args, argv):
@@ -677,8 +589,6 @@ def main():
         p.add_argument("--check", action="store_true", help="check mode: show what would change, change nothing")
         if name in STACK_COMMANDS:
             p.add_argument("--stack", action="append", metavar="NAME", help="only this stack (repeat for more)")
-    cycle = sub.add_parser("pve-cycle", help="reboot a Proxmox VE host with its VMs")
-    cycle.add_argument("host")
     sub.add_parser("fetch", help="fetch every repository")
     sub.add_parser("status", help="how the last runs went")
     sub.add_parser("notify-test", help="send a test notification and pings")
@@ -695,7 +605,6 @@ def main():
         "stacks-down": cmd_single,
         "stacks-up": cmd_single,
         "stacks-restart": cmd_single,
-        "pve-cycle": cmd_pve_cycle,
         "fetch": cmd_fetch,
         "status": cmd_status,
         "notify-test": cmd_notify_test,

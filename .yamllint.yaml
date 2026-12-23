@@ -5,9 +5,6 @@ extends: default
 ignore: |
   # authentik's own compose file.
   stacks/authentik/upstream/
-  # Immich's own files, kept as Immich ships them so updates are a copy.
-  stacks/nexus/immich/hwaccel.ml.yml
-  stacks/nexus/immich/hwaccel.transcoding.yml
   # Go templates rendered by Traefik; the smoke tests exercise them.
   stacks/traefik-crowdsec/traefik/dynamic/mtls.yaml
   stacks/traefik-internal/traefik/dynamic/authentik.yaml

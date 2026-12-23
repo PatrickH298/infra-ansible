@@ -9,9 +9,11 @@ and [docs/deploying.md](docs/deploying.md) before changing anything.
 The internal Traefik ingress for the two hosts at home, Nexus and Panda: one
 compose stack, deployed by infra-ansible's stacks role
 ([the repository root](../..),
-`roles/stacks/`) as stack `traefik` on both. Nothing in `compose.yaml` is
-per host: hosts differ through `.env` (written by infra-ansible from the
-inventory), the overlays `COMPOSE_FILE` lists, and files the inventory places
+`roles/stacks/`) as stack `traefik` on Panda. Nexus, on NixOS since
+December 2026, runs a copy from its own repository and takes each change
+here by hand. Nothing in `compose.yaml` is per host: hosts differ through
+`.env` (on Panda written by infra-ansible from the inventory), the overlays
+`COMPOSE_FILE` lists, and files placed beside it
 (`compose.override.yaml`, on Nexus also `compose.private.yaml`,
 `traefik/client-ca/*.pem`, `secrets/*`).
 
@@ -20,9 +22,7 @@ inventory), the overlays `COMPOSE_FILE` lists, and files the inventory places
 - **This repository is public, and Nexus's applications are private.** Never
   write the name of an application, stack or network on Nexus anywhere here:
   files, examples, tests, comments, commit messages, pull request text.
-  Nexus's networks come from two files the inventory places: its public
-  applications' `compose.override.yaml` (infra-ansible) and its private
-  ones' `compose.private.yaml` (infra-private); use generic names
+  Nexus's networks are in its own repository; use generic names
   (`myapp`, `example`) in examples. Panda's Technitium may be named.
 - **No secrets, no `.env`, no per-host files** in git. `.gitignore` covers
   the placed paths; keep it that way.

@@ -1,4 +1,0 @@
-# EXAMPLE ONLY: encrypt with ansible-vault before committing real values.
-# Nexus itself (Proxmox VE) has no stacks and no backup of its own: only its
-# heartbeat. docker-gpu's Borg settings run here, from host_vars/docker-gpu.
-vault_heartbeat_url: https://hc-ping.com/replace-me

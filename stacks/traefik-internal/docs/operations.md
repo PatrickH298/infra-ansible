@@ -80,8 +80,8 @@ sudo docker compose logs traefik | grep -i acme
 ## Client certificates (mTLS)
 
 The `mtls` entry point (Nexus, port 48000) accepts only certificates issued
-by the holderhub CA: `traefik/client-ca/holderhub.pem`, placed from
-`files/nexus/holderhub-client-ca.pem` in infra-ansible. A route on 443 can
+by the holderhub CA: `traefik/client-ca/holderhub.pem`, placed from Nexus's
+own repository. A route on 443 can
 have a CA of its own ([adding-a-service.md](adding-a-service.md#requiring-a-client-certificate-mtls)).
 
 Every option is TLS 1.3 only, keeps strict SNI, and requires the *clientAuth*
@@ -140,7 +140,7 @@ file in the host's inventory and place it as
 ```yaml
     files:
       - path: traefik/dynamic/lan-devices.local.yaml
-        private_src: files/nexus/traefik/lan-devices.local.yaml
+        private_src: files/myhost/traefik/lan-devices.local.yaml
 ```
 
 Git ignores `*.local*` here; Traefik loads and watches the file with the

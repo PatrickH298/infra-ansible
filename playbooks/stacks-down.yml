@@ -1,20 +1,17 @@
 # Stops every stack on one host, cleanly, last first: for a manual reboot.
-# Nothing on any other host is touched, so Technitium on Panda keeps
-# answering while Nexus restarts. Stacks no longer listed are left alone too.
+# Nothing on any other host is touched. Stacks no longer listed are left
+# alone too.
 #
 #   infra-run stacks-down <host>
 #   (reboot; on Pi, unlock it over SSH)
 #   infra-run stacks-up <host>
 #
-# Nexus and docker-gpu reboot together: infra-run pve-cycle nexus runs this
-# on docker-gpu, then playbooks/pve-cycle.yml, then stacks-up.
+# With --stack (stacks_only), only those stacks: to restore one stack's data
+# from Borg, for example.
 #
-# With --stack (stacks_only), only those stacks: to roll back one stack's
-# datasets on Nexus, for example.
-#
-#   infra-run stacks-down docker-gpu --stack immich
-#   (sudo zfs rollback ...)
-#   infra-run stacks-up docker-gpu --stack immich
+#   infra-run stacks-down panda --stack technitium
+#   (sudo borg-run extract ...)
+#   infra-run stacks-up panda --stack technitium
 
 - name: Check the target
   hosts: localhost

@@ -17,11 +17,10 @@ America/New_York and by hand:
 
 Nexus is not one of them any more. It ran Proxmox VE, with the stacks in a
 VM, docker-gpu, and both were managed here; NixOS replaced both, and Nexus
-now manages itself from its own repository, with its own copy of
-stacks/nexus. What only those two hosts used stays here, with no host, until
-a later change removes it: `roles/pve`, `roles/nut`, `roles/zfs`, the
-`storage_host` and `vm_host` settings, `infra-run pve-cycle` and
-stacks/nexus. Change them only to remove them.
+now manages itself from its own repository, with its own copy of the stacks
+that were stacks/nexus and the build of their step-ca image. What only
+those two hosts used is gone (README.md, "Nexus"): add nothing for Nexus
+here.
 
 Related repositories:
 - **cloud-infra**: Terraform, and the minimal `user_data`.
@@ -48,11 +47,8 @@ Related repositories:
   playbooks.
 - **Never lose data.**
   - No `docker compose down -v`, and no `up -y`.
-  - No `zfs destroy` except `zfs-maint`'s pruning of its own `maint-` and
-    `sync-` snapshots. Never touch sanoid's `autosnap_` snapshots.
-  - No `zfs rollback`: rollbacks are done by hand.
-  - Ansible creates a stack's own datasets if missing and never changes or
-    destroys any dataset. Shared datasets are always created by hand.
+  - Named volumes and data under `/srv` stay when a stack stops or is
+    removed.
 - **Leave what exists alone.**
   - An existing `admin` gets the ids in `users_logins` (uid 1500, its own
     group with gid 1500 as primary group) and keeps its other groups, shell
@@ -60,7 +56,7 @@ Related repositories:
     process runs as it on the host. `ansible` keeps its ids: Ansible logs in
     as it.
   - Other login accounts only have their passwords locked.
-  - Directories inside datasets are created if missing, never changed.
+  - A stack's `host_dirs` are created if missing, never changed.
 - **No downtime before it is needed.** In the daily run, everything that can
   fail without stopping a stack (configure, stage, pull) comes before the
   stop. After the stop, a failure starts the stacks again (`daily.yml`'s
@@ -71,10 +67,7 @@ Related repositories:
   unlock passphrase, over SSH (`maintenance_unlock_over_ssh`). A control node
   without one may reboot itself, only at the end of the daily run
   (`maintenance_reboot_last`), and only when its inventory entry uses
-  `ansible_connection: local`. A VM never reboots alone: its Proxmox VE host
-  (`vm_host`) reboots with all its VMs, in the reboot cycle
-  (`infra-run pve-cycle`, by hand while the unlock needs you), which stops
-  the VMs' stacks first and waits for the unlock.
+  `ansible_connection: local`.
 - **Check mode stays safe and useful.** Commands that change something are
   skipped in check mode. Read-only commands whose output later tasks need set
   `check_mode: false`. `infra-run daily --check <host>` is how a host at home
@@ -94,13 +87,13 @@ Related repositories:
 | Path | What |
 | --- | --- |
 | `inventory/` | Hosts, `maintenance_order` and dependencies (`group_vars/all.yml`), each host's stacks and settings (`host_vars/`) |
-| `playbooks/` | `daily`, `sync`, `sync-stacks`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`, `pve-cycle`; `fetch` and `check`, which run first; shared task files in `playbooks/tasks/` |
+| `playbooks/` | `daily`, `sync`, `sync-stacks`, `setup`, `stacks-down`, `stacks-up`, `stacks-restart`; `fetch` and `check`, which run first; shared task files in `playbooks/tasks/` |
 | `playbooks/group_vars/all.yml` | Defaults every playbook needs: paths, `users_logins` |
-| `roles/` | One concern each. `stacks` is used step by step with `tasks_from` (validate, prepare, pull, down, up, health, changes, remove, datasets, mounts) |
+| `roles/` | One concern each. `stacks` is used step by step with `tasks_from` (validate, prepare, pull, down, up, health, changes, remove, mounts) |
 | `bin/infra-run` | What Pi runs. Python, stdlib plus `python3-yaml` and `python3-cryptography` from apt; runs outside the venv it manages |
 | `bin/pushover_e2ee.py` | Pushover with end-to-end encryption |
 | `bootstrap/first-login.sh` | First login on a host Ansible does not manage yet |
-| `tests/` | Unit tests, the end-to-end test (`run.sh`) and its inventory, the ZFS test (`zfs.sh`) |
+| `tests/` | Unit tests, the end-to-end test (`run.sh`) and its inventory |
 | `stacks/` | The compose stacks, one directory per group, each with its own AGENTS.md or README, CI scripts and workflow (stacks/README.md) |
 | `ci/changes.sh` | Which CI jobs a pull request's paths need; `ci.yml`'s `CI passed` is the one required check |
 | `docs/firewall.md` | Every connection the network must allow for these hosts |
@@ -116,7 +109,7 @@ Related repositories:
 - **Host keys:** every SSH connection checks the host's key in Pi's
   known_hosts. `synchronize` opens its own and by default accepts any key:
   give it `verify_host: true` (a unit test checks).
-- **Variables:** prefixed with their role's name (`stacks_`, `borg_`, `zfs_`).
+- **Variables:** prefixed with their role's name (`stacks_`, `borg_`, `upgrade_`).
   Inventory settings shared across roles are the exception (`stacks`,
   `private_stacks`, `maintenance_reboot`); `.ansible-lint` allows those.
   Every setting is explained in its role's `defaults/main.yml`.
@@ -128,52 +121,21 @@ Related repositories:
 - **Stacks:** each entry's keys are in `roles/stacks/README.md`. A new key
   needs `stack_errors` (in `roles/stacks/filter_plugins/stacks.py`) updated
   too, or every run refuses the stack. Stacks live in `stacks/<group>/`
-  (stacks/README.md) and the inventory names each with `src`; Nexus's
-  private ones are in infra-private (`private_src`). `repo` is still there
-  for a stack from another repository: Pi fetches each repository and ref
-  once, into the checkout `stack_checkout` names.
+  (stacks/README.md) and the inventory names each with `src`; a private
+  one would be in infra-private (`private_src`), which has none now. `repo`
+  is still there for a stack from another repository: Pi fetches each
+  repository and ref once, into the checkout `stack_checkout` names.
 - **Service uids:** a stack whose container owns a secret, or whose image
   would run it as 1000 (many images' default user), runs as a uid and gid
   of its own, which no account and no other container uses on that host:
-  - 24180: Traefik (stacks/traefik-internal, on Panda and Nexus);
+  - 24180: Traefik (stacks/traefik-internal, on Panda);
   - 24181: wol-relay (Panda);
-  - 24182: Forgejo's runner (the runner, retired): not to be reused;
-  - 24183: Syncthing, 24184: step-ca, 24185: suwayomi, 24187: the authentik
-    proxy outpost (Nexus, stacks/nexus);
-  - 24186: Minecraft (Nexus, retired): its dataset still holds files it
-    owns, so not to be reused;
-  - 24188: a private stack on Nexus (infra-private names it);
-  - 20728: Forgejo (Nexus, retired), which it ran as before infra-ansible:
-    its dataset still holds files it owns, so not to be reused;
-  - 6952: Paperless (Nexus, stacks/nexus), the same.
+  - 24182: Forgejo's runner (the runner, retired): not to be reused.
 
-  A new one takes the next number after 24188, and is listed here (a
-  private stack's by number only). The stack's repository checks it
-  (`own_uid` in stacks/nexus's and infra-private's `ci/check-compose.sh`).
-  Uptime Kuma keeps 1000: its embedded MariaDB requires it. The media
-  stacks in group 2000 share files and keep their ids.
-- **Nexus networking:** Docker's default bridge is `172.19.0.1/24`, its other
-  networks come from `172.20.0.0/14` (Nexus's own Docker settings), and each network that needs static addresses
-  gets its own /24 from `172.18.0.0/16`: 172.18.200.0 to 172.18.250.255 for
-  stacks/nexus, the rest for the private stacks. Traefik's networks for
-  stacks/nexus are `files/nexus/traefik/compose.override.yaml`; the private
-  stacks' are in infra-private, so this repository never names them.
-- **Nexus datasets:**
-  - each stack's state lives on its own datasets under
-    `nvmepool/encrypted-parent/docker-volumes/<stack>`;
-  - data worth an off-site copy lives on
-    `hddpool/encrypted-parent/group-replicated`;
-  - data elsewhere under `hddpool/encrypted-parent` is deliberately not
-    backed up by Borg;
-  - one exception: Syncthing's `hddpool/bitwarden-backups`, outside
-    `encrypted-parent` and unencrypted on purpose (Bitwarden's exports,
-    encrypted themselves);
-  - temporary data may live on Nexus's scratch disk, `/mnt/scratch`
-    (not ZFS, never backed up). A stack that uses it lists it under `mounts`;
-  - the datasets are on Nexus and the stacks run in docker-gpu: a task that
-    runs zfs, sanoid or Borg for a host is delegated to its `storage_host`
-    (an `apply` on the role's include, or `delegate_to` on the task), and a
-    unit test checks every such step.
+  Nexus's own (24183 to 24188, 20728 and 6952) are listed in its own
+  repository now. A new one here takes the next number after the highest in
+  either list (24189 today), so that a stack can move between hosts without
+  a clash, and is listed here.
 - **Docs:** short sentences, plain words, specifics over adjectives. Update
   README.md, and `roles/stacks/README.md` for stack keys, in the same change
   as the behaviour.
@@ -218,8 +180,5 @@ grep -rhoE '\bvault_[a-z0-9_]+' inventory roles | sort -u | sed 's/$/: ci-placeh
   - Behind a TLS-inspecting proxy, set `TEST_PROXY_PORT` and
     `TEST_EXTRA_CA`.
   - A change in behaviour gets a scenario there.
-- **ZFS** cannot run in a container. `tests/zfs.sh` runs on the CI runner
-  with file-backed pools; give it `ANSIBLE_PLAYBOOK` to test the stacks'
-  dataset step too.
 - **Real hosts:** test there with `infra-run <command> <host> --check` first.
   Never run a playbook against them from anywhere but Pi.

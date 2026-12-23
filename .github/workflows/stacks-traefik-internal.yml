@@ -1,6 +1,6 @@
 name: "Stacks: traefik-internal"
 
-# The internal Traefik on Panda and Nexus (stacks/traefik-internal). Called
+# The internal Traefik on Panda (stacks/traefik-internal). Called
 # by ci.yml when it changes; its README.md explains the checks.
 on:
   workflow_call:

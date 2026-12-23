@@ -23,8 +23,7 @@ a stack gives it new, empty volumes.
    without `.git`, places the `files` listed below and writes `.env`. Then it
    sends every stack of the
    host to `/opt/stacks/.next/` there with rsync, deleting what is no longer
-   staged. On the host, the stacks' datasets are checked and the missing ones
-   created (`datasets.yml`, below), then `host_dirs` and `secrets` are written.
+   staged. On the host, `host_dirs` and `secrets` are then written.
 3. **Pull** (`pull.yml`): `docker compose pull` from the staged files, while
    the running stacks carry on.
 4. **Stop** (`down.yml`, daily run only): `docker compose down`, last stack
@@ -88,7 +87,7 @@ stacks:
       - path: traefik/client-ca/ipvalet.pem
         src: files/bytebandit/ipvalet-client-ca.pem        # in infra-ansible
       - path: config/app.conf
-        private_src: files/nexus/app.conf                  # in infra-private
+        private_src: files/myhost/app.conf                 # in infra-private
       - path: compose.override.yaml
         stack: ip-valet                                    # from another stack's directory
         src: ingress/compose.override.yaml                 # (relative to its directory)
@@ -116,57 +115,19 @@ stacks:
     # keeps beside its compose file). Prefer named volumes or /srv.
     preserve: []
 
-    # Filesystems this stack needs that are not ZFS datasets (docker-gpu's
-    # scratch disk): their mountpoints. A run stops before anything is changed or
+    # Filesystems this stack needs (a scratch disk, for example): their
+    # mountpoints. A run stops before anything is changed or
     # stopped if one is not mounted, and a start leaves this stack down.
     # host_dirs inside them are created only once they are mounted.
     mounts:
       - /mnt/scratch
 
-    # Hosts with ZFS datasets (docker-gpu's, on Nexus). This stack's own
-    # datasets: created if missing, with
-    # these properties, and never changed after. One that exists already,
-    # made by hand, is used as it is. dirs are created inside it if missing
-    # (default root, 0755) and never changed after.
-    datasets:
-      - name: nvmepool/encrypted-parent/docker-volumes/immich
-        properties:
-          recordsize: 16K
-        dirs:
-          - postgress
-          - path: cache
-            owner: "1000"
-            mode: "0750"
-    # Datasets several stacks use: always created by hand. Each must exist and
-    # be mounted, or the run stops before anything is stopped. dirs as above.
-    shared_datasets:
-      - name: hddpool/encrypted-parent/group-replicated
-        dirs:
-          - immich
 ```
-
-### Datasets
-
-Ansible never destroys a dataset, and never changes one that exists: not its
-properties, not its directories. A stack removed from the list leaves its
-datasets as they are.
-
-- **A stack's own dataset** (`datasets`) is created with `zfs create`, without
-  `-p`, so its parent must exist. It is not created when its parent's
-  mountpoint is `none` or `legacy`, or when files are already where it would
-  be mounted (they would be hidden).
-- **A shared dataset** (`shared_datasets`) is created by hand. A run stops if
-  one is missing or not mounted. A dataset that two stacks list under
-  `datasets` is refused: it belongs under `shared_datasets`.
-- **Taking over existing datasets:** list each stack's own datasets as they
-  are named today. `infra-run daily --check docker-gpu` then lists the
-  datasets it would create. On a host whose datasets all exist, that list is empty.
-  Anything in it is a new dataset or a misspelt name.
 
 ### Other filesystems
 
-`mounts` lists the mountpoints of filesystems a stack needs that are not ZFS
-datasets, such as docker-gpu's scratch disk at `/mnt/scratch`. When a filesystem is
+`mounts` lists the mountpoints of filesystems a stack needs, such as a
+scratch disk at `/mnt/scratch`. When a filesystem is
 not mounted, its mountpoint is an empty directory on the root filesystem. A
 stack would write there, `host_dirs` would be created there, the root disk
 would fill, and nothing would fail. So:
@@ -181,17 +142,7 @@ would fill, and nothing would fail. So:
 Each entry is the mountpoint itself (`/mnt/scratch`), not a directory inside
 it. Ansible never mounts or formats these filesystems: the host's
 `/etc/fstab` does. `stacks_host_mounts` (`defaults/main.yml`) adds mountpoints
-every stack on the host needs, such as a VM's shares.
-
-### Datasets on another host
-
-On a VM whose datasets are its host's (`storage_host` in its inventory:
-docker-gpu's is Nexus), zfs runs on that host: the list, the checks and
-`zfs create`. The VM sees the datasets through shares mounted at the same
-paths, so `dirs` are made in the VM. Before that, the VM checks that it sees
-each dataset as a mount of its own (`stat --format %m <path>/.`). If it does
-not, the run stops before anything is stopped: a stack would write into the
-directory beneath the dataset.
+every stack on the host needs, such as a network share.
 
 In the compose file, bind directories there with the long syntax and
 `create_host_path: false`. Docker starts containers by itself after a reboot,

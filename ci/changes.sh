@@ -3,15 +3,15 @@
 # stdin, and prints key=value lines for $GITHUB_OUTPUT. With --all, prints
 # every key true (a push to main, the weekly run, a run by hand).
 #
-#   ansible   the end-to-end and ZFS tests: anything but stacks/, the
-#             inventory, files/, docs and examples, which the lint job checks
+#   ansible   the end-to-end test: anything but stacks/, the inventory,
+#             files/, docs and examples, which the lint job checks
 #   <group>   stacks/<group>'s compose checks and smoke tests (stacks-<group>.yml):
 #             its directory, its workflow, or a stack its tests use
 #
 # A change to CI itself (ci.yml, this script) runs everything.
 set -euo pipefail
 
-groups=(authentik ip-valet nexus panda traefik-crowdsec traefik-internal)
+groups=(authentik ip-valet panda traefik-crowdsec traefik-internal)
 # What each group's smoke test takes from the stacks beside it.
 declare -A uses=(
   [authentik]="traefik-crowdsec"

@@ -5,16 +5,12 @@
 #   stage      the next version of each stack, next to the running one
 #   pull       its images, while the stacks still run
 #   stop       every stack, cleanly, last first
-#   backup     Borg with the apps stopped (docker-gpu: a ZFS snapshot
-#              instead, taken on Nexus; nothing where backup_method is none)
-#   upgrade    every package, then a reboot if one is needed (never Nexus,
-#              docker-gpu or Pi; Pi only at the very end of the run)
+#   backup     Borg with the apps stopped (nothing where backup_method is
+#              none)
+#   upgrade    every package, then a reboot if one is needed (never Pi;
+#              Pi only at the very end of the run, if it may at all)
 #   start      every stack, first first, and wait until each is healthy
 #   health     every container healthy; on Panda, DNS answering
-#   (zfs)      Borg from the snapshot, apps running, on Nexus
-#
-# On a VM whose datasets are its host's (storage_host), the snapshot and Borg
-# run on that host, with the VM's settings.
 #
 # A failed Borg backup skips the upgrade and reboot, starts the apps and
 # sends a Pushover; the host still counts as healthy. With borg_daily false
@@ -122,19 +118,6 @@
                   {{ (ansible_failed_result.msg | default(ansible_failed_result.stderr | default('')) | string)
                      | regex_replace('\s+', ' ') | truncate(300) }}
 
-        - name: "Step: snapshot"
-          ansible.builtin.set_fact:
-            infra_step: snapshot
-          when: backup_method | default('borg') == 'zfs'
-
-        - name: Take the maintenance snapshot
-          ansible.builtin.include_role:
-            name: zfs
-            tasks_from: maintenance
-            apply:
-              delegate_to: "{{ storage_host | default(inventory_hostname) }}"
-          when: backup_method | default('borg') == 'zfs'
-
         - name: Upgrade, unless the backup failed
           when: not infra_backup_failed
           block:
@@ -174,31 +157,6 @@
             name: stacks
             tasks_from: health
           when: infra_uses_stacks
-
-        - name: Back up from the snapshot, apps running
-          # In check mode there is no snapshot to mount.
-          when:
-            - backup_method | default('borg') == 'zfs'
-            - not ansible_check_mode
-            - borg_daily | default(true)
-          block:
-            - name: "Step: backup"
-              ansible.builtin.set_fact:
-                infra_step: backup
-
-            - name: Back up the snapshot
-              ansible.builtin.include_role:
-                name: zfs
-                tasks_from: backup
-                apply:
-                  delegate_to: "{{ storage_host | default(inventory_hostname) }}"
-          rescue:
-            - name: Note the failed backup
-              ansible.builtin.set_fact:
-                infra_backup_failed: true
-                infra_backup_message: >-
-                  {{ (ansible_failed_result.msg | default(ansible_failed_result.stderr | default('')) | string)
-                     | regex_replace('\s+', ' ') | truncate(300) }}
 
         - name: Done
           ansible.builtin.set_fact:

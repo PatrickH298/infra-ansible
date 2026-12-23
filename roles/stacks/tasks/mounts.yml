@@ -1,6 +1,6 @@
-# The filesystems the stacks need that are not ZFS datasets (each entry's
-# mounts, and stacks_host_mounts for every stack), such as docker-gpu's
-# scratch disk and its shares of Nexus's datasets. Without its filesystem, a
+# The filesystems the stacks need (each entry's mounts, and
+# stacks_host_mounts for every stack), such as a scratch disk or a network
+# share. Without its filesystem, a
 # mountpoint is an empty directory on the root filesystem: host_dirs would be
 # created there, and the stack would write to the root disk without anything
 # failing. prepare.yml stops the run when one is missing; up.yml leaves the

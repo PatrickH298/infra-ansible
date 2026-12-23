@@ -1,5 +1,4 @@
-# One backup: create an archive of borg_paths (or borg_backup_paths, which
-# roles/zfs sets on Nexus to the mounted snapshots), then prune to the last
+# One backup: create an archive of borg_paths, then prune to the last
 # borg_keep_last archives and compact. Any failure here, the repository not
 # answering included, is a failed backup (playbooks/daily.yml).
 
@@ -32,7 +31,7 @@
           '--compression', borg_compression, '--lock-wait', '600']
          + (borg_exclude | map('regex_replace', '^', '--exclude=') | list)
          + ['::' ~ borg_archive_prefix ~ '-{now:%Y-%m-%dT%H:%M:%S}']
-         + (borg_backup_paths | default(borg_paths)) }}
+         + borg_paths }}
   register: borg_create
   # 1 is a warning (a file vanished while being read, for example).
   failed_when: borg_create.rc not in [0, 1]
