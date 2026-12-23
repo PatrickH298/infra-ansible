@@ -8,11 +8,15 @@ after the internal Traefik from
 
 | Stack | What | Reached at |
 | --- | --- | --- |
-| [`technitium`](technitium/compose.yml) | Technitium DNS Server: DNS for Nexus, Pi and the LAN, resolving recursively itself | Port 53 (UDP and TCP) on Panda's addresses; console at `https://technitium.holderhub.net`, through Traefik |
 | [`wol-relay`](wol-relay/compose.yml) | [wol-relay](https://github.com/PatrickH298/wol-relay): wakes a machine on one of Panda's VLANs when a requester with a token asks | `http://<Panda>:8098`, from the requesters in its config |
 
 Panda's stacks start in this order, and stop in reverse: `traefik`, then
-`technitium`, then `wol-relay`.
+`wol-relay`.
+
+Technitium, the LAN's DNS, ran here until December 2026. It runs on Nexus
+now, which manages it from its own repository. Its volumes,
+`technitium_config` and `technitium_logs`, stay on Panda until Panda is
+reinstalled.
 
 ## How Panda runs these stacks
 
@@ -35,29 +39,6 @@ So, for every stack here:
   as files on Panda; `.gitignore` covers the paths the inventory places.
 - **A merged change reaches Panda** at the next daily run (05:00
   America/New_York), or at once with `infra-run sync panda` on Pi.
-
-### Technitium
-
-- **Its data:** the volumes `technitium_config` (zones, settings, the
-  console's users) and `technitium_logs` (query logs). They are the volumes
-  of the Compose project `technitium` that Technitium ran as by hand, which
-  is why the stack is called `technitium`. `ci/check-compose.sh` refuses a
-  renamed volume.
-- **DNS** is published on port 53 of every address Panda has. Technitium
-  resolves names outside the LAN itself, through its own network
-  (`technitium_default`), which has the route out.
-- **The console** is not published: Traefik serves it, over
-  `traefik-technitium`, a network Traefik shares with Technitium alone and
-  creates itself (`files/panda/traefik/compose.override.yaml` in
-  infra-ansible). That network has no route out. The network's name appears
-  twice in `compose.yml`, in `networks:` and in `traefik.docker.network`;
-  both must match the override.
-- **Health:** its health check asks it for `localhost`, which it answers from
-  its own built-in zone (no upstream needed), then loads the console. Each
-  morning Pi also asks it for names outside the LAN
-  (`stacks_health_dns_queries` in Panda's inventory).
-- **Settings** (`DNS_SERVER_*`) apply on the first start only, with an empty
-  config volume. After that, change them in the console.
 
 ### wol-relay
 
@@ -85,8 +66,9 @@ So, for every stack here:
 
 ## Moving from the hand-built stacks
 
-Technitium and wol-relay ran by hand from this repository's directories, so
-their Compose projects are already called `technitium` and `wol-relay`, and
+Technitium (since moved to Nexus) and wol-relay ran by hand from this
+repository's directories, so their Compose projects were already called
+`technitium` and `wol-relay`, and
 Panda's hand-built Traefik's is `traefik`: the names of the inventory's
 stacks. Ansible's first daily run on Panda stops each project by that name
 and starts the new one in its place, and the named volumes carry over. The
@@ -110,9 +92,6 @@ before the first run:
 
 3. **Review**, from Pi: `infra-run daily --check panda`. Then the real run.
 
-While the run has Panda's stacks stopped (backup, upgrades, a reboot if one is
-needed), Technitium does not answer: Nexus and Pi have no DNS until it is back.
-
 Afterwards, on Panda, remove what the hand-built stacks left: their Traefik
 network, which a container no longer uses (Docker refuses while one does,
 and names it),
@@ -135,15 +114,13 @@ and the old checkout of this repository the stacks ran from.
 Renovate ([`renovate.json`](../../renovate.json), the repository's) keeps every image pinned by tag
 and digest, and proposes each update as a pull request: one per stack, even
 when two stacks use the same image. **No image update merges itself.**
-Technitium is the DNS of Nexus and Pi, and a broken update would also stop Pi
-from fetching the fix. Major updates wait for approval on the dependency
+Major updates wait for approval on the dependency
 dashboard. Only CI tooling (GitHub Actions, the lint tools) merges itself once
 the checks pass, major updates excepted: it cannot change Panda.
 
 Updates wait 3 days after their release, so a broken release is usually
 replaced before it reaches a pull request. Only Docker Hub tells Renovate when
-an image was published, so Technitium's updates wait. wol-relay's image is on
-GHCR and has no date: Renovate 42 and later would hold it back for good, under
+an image was published. wol-relay's image is on GHCR and has no date: Renovate 42 and later would hold it back for good, under
 *Pending Status Checks* on the dependency dashboard, and
 `minimumReleaseAgeBehaviour: timestamp-optional` has Renovate propose it as
 soon as it finds it instead. The image is rebuilt every week with the same
@@ -165,8 +142,10 @@ SHA-256 IDs there.
    [`ci/check-compose.sh`](ci/check-compose.sh), which pick up any directory
    with a compose file.
 2. Checks of what it does in [`ci/smoke-test.sh`](ci/smoke-test.sh).
-3. Behind Traefik: its network in Panda's override in infra-ansible,
-   declared external here (traefik-internal's `docs/adding-a-service.md`).
+3. Behind Traefik: its network in an override for Panda's Traefik in
+   infra-ansible (`files/panda/traefik/compose.override.yaml`, added to
+   Traefik's `COMPOSE_FILE` and `files` in Panda's inventory), declared
+   external here (traefik-internal's `docs/adding-a-service.md`).
 4. Its entry in Panda's inventory, with `path: <directory>`, then
    `infra-run sync panda`. infra-ansible's `docs/firewall.md` gets any new
    connection in the same change.
@@ -183,10 +162,9 @@ there for the whole repository.
 - **Compose config**: [`ci/check-compose.sh`](ci/check-compose.sh), static
   checks of every stack. Seconds; starts nothing.
 - **Smoke test**: [`ci/smoke-test.sh`](ci/smoke-test.sh) deploys each stack
-  as infra-ansible does and checks it: Technitium answers DNS over UDP and
-  TCP and serves its console on Traefik's network; wol-relay wakes with the
-  right token only, runs as 24181, and no other uid can read its config; both
-  stop cleanly. About a minute.
+  as infra-ansible does and checks it: wol-relay wakes with the right token
+  only, runs as 24181, no other uid can read its config, and it stops
+  cleanly. About a minute.
 
 Locally, with Docker:
 

@@ -15,9 +15,7 @@ maintenance_order:
   - host: bytebandit
     depends_on: [authentik]
   - host: panda
-  # Pi resolves names through Technitium on Panda.
   - host: pi
-    depends_on: [panda]
 
 # Every host runs on local time, so 05:00 follows daylight saving.
 base_timezone: America/New_York

@@ -1,6 +1,7 @@
-# Panda: Technitium DNS for Nexus and Pi (at 10.10.10.2), and the public
-# stacks at home. Debian 13 on bare metal. Panda itself resolves through the
-# router.
+# Panda: wol-relay, and the public stacks at home. Debian 13 on bare metal.
+# Panda resolves through the router. Technitium, the LAN's DNS, ran here until
+# December 2026 and runs on Nexus now: its volumes, technitium_config and
+# technitium_logs, stay until Panda is reinstalled.
 
 # Panda's stacks, as in authentik.yml (roles/stacks/README.md explains every
 # key). Started in this order and stopped in reverse. Each keeps the Compose
@@ -10,20 +11,19 @@
 # container: 24180 for Traefik (it owns the certificate's key and the
 # Cloudflare token) and 24181 for wol-relay (it owns the requesters' tokens).
 stacks:
-  # The internal ingress, first: it creates the networks the stacks after it
-  # join (files/panda/traefik/compose.override.yaml). stacks/traefik-internal's
+  # The internal ingress, first. No application here is behind it since
+  # Technitium moved to Nexus; one that is gets its network from an override
+  # (stacks/traefik-internal's compose.override.example.yaml), placed with
+  # files and listed in COMPOSE_FILE. stacks/traefik-internal's
   # docs/deploying.md explains this entry.
   - name: traefik
     src: stacks/traefik-internal
     wait_timeout: 300
     # stacks/traefik-internal's .env.example explains every setting.
     env: |
-      COMPOSE_FILE=compose.yaml:compose.override.yaml
+      COMPOSE_FILE=compose.yaml
       ACME_DNS_DOMAIN=holderhub.net
     files:
-      # The networks Traefik shares with Panda's applications.
-      - path: compose.override.yaml
-        src: files/panda/traefik/compose.override.yaml
       - path: secrets/cf_dns_api_token
         link: /srv/secrets/traefik/cf_dns_api_token
     host_dirs:
@@ -42,12 +42,6 @@ stacks:
 
   # Panda's own stacks, one directory each in stacks/panda, whose README.md
   # explains them.
-  - name: technitium
-    src: stacks/panda/technitium
-    # Its volumes, technitium_config and technitium_logs, hold the DNS
-    # configuration: the stack must keep this name.
-    wait_timeout: 300
-
   - name: wol-relay
     src: stacks/panda/wol-relay
     files:
@@ -71,13 +65,3 @@ borg_paths:
   - /home
 
 maintenance_reboot: true
-
-# Panda's health check also asks Technitium, from Pi, at the address in
-# hosts.yml (the one Nexus and Pi use): each query must get an answer.
-stacks_health_dns_queries:
-  # A name outside the LAN: Technitium resolves for Nexus.
-  - name: deb.debian.org
-    type: A
-  # GitHub, which Pi fetches infra-private and every stack from.
-  - name: github.com
-    type: A

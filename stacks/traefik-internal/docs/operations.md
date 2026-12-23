@@ -158,7 +158,7 @@ changing one, check the logs for errors.
 | Situation | Effect |
 | --- | --- |
 | Let's Encrypt or Cloudflare unreachable | The current certificate keeps working; renewals retry. Traefik renews with 30 days left, so there is time. |
-| Panda's DNS down | Containers resolve through the host's resolvers; on Nexus that is Technitium. Traefik serves as before; only renewals wait for DNS. |
+| The LAN's DNS (Technitium) down | Containers resolve through the host's resolvers. Traefik serves as before; only renewals wait for DNS. |
 | The authentik outpost down | Every router behind `authentik@file` answers 500: nothing gets through unauthenticated. |
 | A malformed `DASHBOARD_*` or `AUTHENTIK_OUTPOST_URL` | That part renders to nothing (dashboard 404, routers naming `authentik@file` fail); everything else keeps working. |
 | A broken dynamic configuration file | Every router fails ([above](#host-specific-traefik-configuration)). |

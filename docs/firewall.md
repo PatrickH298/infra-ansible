@@ -13,8 +13,8 @@ addresses are not static and are not used between them.
 | Host | Address | Notes |
 | --- | --- | --- |
 | Pi | 10.10.40.45 | Runs Ansible; nothing connects to it but people |
-| Panda | 10.10.10.2 | Technitium DNS for Nexus and Pi; on several VLANs, this is the address Ansible and DNS use |
-| Nexus | 10.10.10.10 | NixOS, which manages it from its own repository, not Ansible: its stacks, their snapshots and Borg. It took the address of docker-gpu, the Proxmox VM that ran them before; `nexus.holderhub.net` is the home connection's public address (cloudflareddns) |
+| Panda | 10.10.10.2 | wol-relay; on several VLANs, this is the address Ansible uses |
+| Nexus | 10.10.10.10 | NixOS, which manages it from its own repository, not Ansible: its stacks, their snapshots and Borg. It took the address of docker-gpu, the Proxmox VM that ran them before; `nexus.holderhub.net` is the home connection's public address (cloudflareddns). It runs Technitium, the LAN's DNS |
 | Authentik | 18.217.128.50 | Lightsail VM; its firewall is Terraform in cloud-infra |
 | Bytebandit | 3.150.102.119 | Lightsail VM; same |
 
@@ -24,16 +24,15 @@ addresses are not static and are not used between them.
 | --- | --- | --- | --- |
 | Pi | Panda | TCP 22 | Ansible over SSH, every run |
 | Pi | Authentik, Bytebandit | TCP 22 | Ansible over SSH, every run |
-| Pi | Panda | UDP and TCP 53 | Pi's DNS, and Panda's health check |
-| Nexus | Panda | UDP and TCP 53 | Its DNS. Nexus shares Panda's subnet (10.10.10.0/24): only if the firewall filters inside it |
+| Pi | Nexus | UDP and TCP 53 | Pi's DNS: Technitium |
 | Pi | Internet | TCP 443 | GitHub (this repository, ssh-pubkeys, any stack repository), PyPI and Ansible Galaxy (Ansible itself), Pushover, healthchecks.io |
 | Pi | GitHub (github.com) | TCP 22 | infra-private, over SSH with its deploy key: pulls, and pushes vault edits |
 | Pi, Panda, Nexus | Internet | TCP 23 | Borg, to each host's Storage Box sub-account |
 | Pi, Panda, Nexus | Internet | TCP 80 and 443 | Package updates (Debian, Docker, Raspberry Pi OS; on Nexus, NixOS's binary cache and the flake's inputs on GitHub), container images, the healthchecks.io heartbeat; on Nexus, Pushover too; on Panda and Nexus, also Traefik's certificate (Let's Encrypt, and Cloudflare's API for DNS-01); on Nexus, the services its stacks use (below) |
 | Nexus | GitHub (github.com) | TCP 22 | Its own repository, over SSH with its deploy key: comin fetches it to deploy each change |
 | Panda | Its usual resolver | UDP and TCP 53 | Panda resolves through the router, not itself |
-| Panda | Internet, any address | UDP and TCP 53 | Technitium resolves recursively: it asks the root and authoritative servers itself. Traefik also checks its DNS-01 records at 1.1.1.1 and 1.0.0.1 |
-| Nexus | 1.1.1.1, 1.0.0.1 | UDP and TCP 53 | Traefik checks its DNS-01 records at Cloudflare's resolvers, not through Panda |
+| Panda | 1.1.1.1, 1.0.0.1 | UDP and TCP 53 | Traefik checks its DNS-01 records at Cloudflare's resolvers |
+| Nexus | Internet, any address | UDP and TCP 53 | Technitium resolves recursively: it asks the root and authoritative servers itself. Traefik also checks its DNS-01 records at 1.1.1.1 and 1.0.0.1 |
 
 ## Panda's services
 
@@ -42,19 +41,20 @@ inventory).
 
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
-| Every device that uses Technitium | Panda | UDP and TCP 53 | DNS. Nexus and Pi are above; this is any other device or VLAN pointed at Technitium. Docker publishes the port on every address Panda has |
-| Your workstations | Panda | TCP 443, and 80 (redirected to 443) | Technitium's console, `technitium.holderhub.net`, through Traefik |
 | wol-relay's requesters | Panda | TCP 8098 | Wake-on-LAN requests. Only the requesters in its config: the relay listens on every address Panda has |
 | Panda | Each target's VLAN, its broadcast address | UDP 9 (or the target's `port`) | The magic packet, from Panda's own address on that VLAN. Inside one VLAN: only if the firewall filters inside it |
 
 ## Nexus's services
 
 What Nexus's stacks that were public here serve and use (its copy of
-stacks/traefik-internal, and the stacks that were stacks/nexus). The private
-stacks' connections are documented with them, outside this repository.
+stacks/traefik-internal, and the stacks that were stacks/nexus), and
+Technitium, which moved there from Panda. The private stacks' connections are
+documented with them, outside this repository.
 
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
+| Every device that uses Technitium | Nexus | UDP and TCP 53 | DNS. Pi is above; this is any other device or VLAN pointed at Technitium. It answers on every address Nexus has |
+| Your workstations | Nexus | TCP 443, and 80 (redirected to 443) | Technitium's console, `technitium.holderhub.net`, through Traefik |
 | Internet, only the addresses in the router's `ipvalet-ipv4` and `ipvalet-ipv6` lists | Nexus | TCP 443, and 80 (redirected to 443) | Traefik, forwarded by the router. ip-valet's UniFi worker keeps the lists: the addresses authentik's users sign in from. Each application also has its own allowlist |
 | Internet | Nexus | TCP 48000 | Traefik's mtls entry point, forwarded by the router: it accepts only clients with a holderhub certificate, refused in the TLS handshake |
 | Internet, and your devices on the LAN | Nexus | TCP 22000 | Syncthing, your devices' folders; forwarded by the router. Syncthing accepts only the devices it knows, by their certificates |

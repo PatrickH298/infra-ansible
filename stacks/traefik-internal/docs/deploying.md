@@ -19,12 +19,9 @@ stacks:
     wait_timeout: 300
     # traefik-internal's .env.example explains every setting.
     env: |
-      COMPOSE_FILE=compose.yaml:compose.override.yaml
+      COMPOSE_FILE=compose.yaml
       ACME_DNS_DOMAIN=holderhub.net
     files:
-      # The networks Traefik shares with Panda's applications.
-      - path: compose.override.yaml
-        src: files/panda/traefik/compose.override.yaml
       - path: secrets/cf_dns_api_token
         link: /srv/secrets/traefik/cf_dns_api_token
     host_dirs:
@@ -44,6 +41,12 @@ stacks:
 
 The ACME volume is the named volume `traefik_acme`, under
 `/var/lib/docker/volumes`, which Panda's Borg backup covers.
+
+No application on Panda is behind Traefik since Technitium moved to Nexus, so
+the entry has no override. One that is gets its network from
+`files/panda/traefik/compose.override.yaml` in infra-ansible
+(`compose.override.example.yaml` here shows the format), placed with a
+`files` entry (`path: compose.override.yaml`) and added to `COMPOSE_FILE`.
 
 ## Nexus
 
@@ -101,7 +104,7 @@ getent group 24180
 
 | Path | Contents |
 | --- | --- |
-| `files/panda/traefik/compose.override.yaml` | Panda's application networks |
+| `files/panda/traefik/compose.override.yaml` | Panda's application networks, when one is behind Traefik (none today) |
 
 ### infra-private
 
@@ -210,9 +213,7 @@ using the labels Nexus's applications use, one on a fixed-subnet network.
    ```
 
    Docker refuses while a container is still attached, and names it. Panda
-   has no fixed subnet: Technitium, Panda's DNS, keeps running through the
-   deployment, so Pi can still resolve GitHub when it fetches the
-   repositories.
+   has no fixed subnet.
 5. **Deploy**, from Pi:
 
    ```bash

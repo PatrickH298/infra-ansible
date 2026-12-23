@@ -22,8 +22,9 @@ stacks_host_mounts: []
 # this many seconds apart.
 stacks_health_retries: 30
 stacks_health_delay: 10
-# DNS queries Pi sends to this host's address (Panda's Technitium); each must
-# get an answer. [{name: deb.debian.org, type: A}]
+# DNS queries Pi sends to this host's address, for a host that serves DNS;
+# each must get an answer. No host here sets them now: Technitium moved off
+# Panda. [{name: deb.debian.org, type: A}]
 stacks_health_dns_queries: []
 
 # On Pi: the checkouts, one per repository and ref (playbooks/fetch.yml), and

@@ -179,8 +179,9 @@ def notify_settings():
 
 
 def pushover(title, message, priority=0):
-    """Sends one Pushover notification; queues it if that fails (Panda's DNS
-    may be down), to be sent at the end of this run or the start of the next."""
+    """Sends one Pushover notification; queues it if that fails (DNS or the
+    internet may be down), to be sent at the end of this run or the start of
+    the next."""
     settings = notify_settings().get("pushover")
     log("notify", title=title, message=message)
     if not settings:

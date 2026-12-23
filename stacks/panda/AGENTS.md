@@ -6,8 +6,7 @@ Panda runs it; read it before changing anything.
 
 ## What this is
 
-Panda's public compose stacks, one directory each (`technitium`,
-`wol-relay`), deployed by infra-ansible's stacks role
+Panda's public compose stacks, one directory each (`wol-relay`), deployed by infra-ansible's stacks role
 ([the repository root](../..),
 `roles/stacks/`) from Panda's inventory, each entry naming its directory with
 `path`. The internal Traefik in front of them is a separate repository,
@@ -20,20 +19,19 @@ Panda's public compose stacks, one directory each (`technitium`,
   Secrets are files infra-ansible writes from infra-private's vault.
 - **Names are Panda's data.** A stack's directory is its inventory name and
   its Compose project name, which names its volumes (`<stack>_<volume>`).
-  Never rename a stack directory or a volume key: Technitium's DNS
-  configuration is in `technitium_config`. `ci/check-compose.sh` refuses a
-  renamed Technitium volume.
-- **Traefik's networks belong to Traefik.** Panda's override in infra-ansible
-  (`files/panda/traefik/compose.override.yaml`) creates them; a stack here
-  declares its network external, by that name, and repeats the name in
+  Never rename a stack directory or a volume key: the volume would start
+  empty. `ci/check-compose.sh` refuses a renamed volume it lists in
+  `kept_volumes`.
+- **Traefik's networks belong to Traefik.** No stack here is behind Traefik
+  now. One that is gets its network from an override for Panda's Traefik in
+  infra-ansible, declares it external, by that name, and repeats the name in
   `traefik.docker.network`. Change both sides together.
 - **Uid 24181 is wol-relay's**, reserved on Panda: it owns the requesters'
   tokens. It appears in `wol-relay/compose.yml`, in Panda's inventory (the
   config file's owner) and in the smoke test: change them together, or not at
   all. 24180 is Traefik's.
-- **Technitium is the DNS of Nexus and Pi.** Pi needs DNS to fetch a fix, so a
-  broken Technitium is hard to undo remotely. No image update merges itself
-  (the root's `renovate.json`); keep it that way. Only CI tooling does.
+- **No image update merges itself** (the root's `renovate.json`); keep it
+  that way. Only CI tooling does.
 - **infra-ansible's compose rules** ("Compose Stacks for infra-ansible"; CI
   checks them in `ci/check-compose.sh`): no top-level `name:`, no
   `container_name`, no `build:`, images pinned as `tag@sha256:digest`, a
