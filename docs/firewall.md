@@ -13,43 +13,32 @@ addresses are not static and are not used between them.
 | Host | Address | Notes |
 | --- | --- | --- |
 | Pi | 10.10.40.45 | Runs Ansible; nothing connects to it but people |
-| Panda | 10.10.10.2 | wol-relay; on several VLANs, this is the address Ansible uses |
 | Nexus | 10.10.10.10 | NixOS, which manages it from its own repository, not Ansible: its stacks, their snapshots and Borg. It took the address of docker-gpu, the Proxmox VM that ran them before; `nexus.holderhub.net` is the home connection's public address (cloudflareddns). It runs Technitium, the LAN's DNS |
 | Authentik | 18.217.128.50 | Lightsail VM; its firewall is Terraform in cloud-infra |
 | Bytebandit | 3.150.102.119 | Lightsail VM; same |
+
+Panda is not here: NixOS manages it, from its own repository, which lists its
+addresses and the ports it serves.
 
 ## Rules
 
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
-| Pi | Panda | TCP 22 | Ansible over SSH, every run |
 | Pi | Authentik, Bytebandit | TCP 22 | Ansible over SSH, every run |
 | Pi | Nexus | UDP and TCP 53 | Pi's DNS: Technitium |
 | Pi | Internet | TCP 443 | GitHub (this repository, ssh-pubkeys, any stack repository), PyPI and Ansible Galaxy (Ansible itself), Pushover, healthchecks.io |
 | Pi | GitHub (github.com) | TCP 22 | infra-private, over SSH with its deploy key: pulls, and pushes vault edits |
-| Pi, Panda, Nexus | Internet | TCP 23 | Borg, to each host's Storage Box sub-account |
-| Pi, Panda, Nexus | Internet | TCP 80 and 443 | Package updates (Debian, Docker, Raspberry Pi OS; on Nexus, NixOS's binary cache and the flake's inputs on GitHub), container images, the healthchecks.io heartbeat; on Nexus, Pushover too; on Panda and Nexus, also Traefik's certificate (Let's Encrypt, and Cloudflare's API for DNS-01); on Nexus, the services its stacks use (below) |
+| Pi, Nexus | Internet | TCP 23 | Borg, to each host's Storage Box sub-account |
+| Pi, Nexus | Internet | TCP 80 and 443 | Package updates (Debian, Docker, Raspberry Pi OS; on Nexus, NixOS's binary cache and the flake's inputs on GitHub), container images, the healthchecks.io heartbeat; on Nexus, Pushover too, Traefik's certificate (Let's Encrypt, and Cloudflare's API for DNS-01) and the services its stacks use (below) |
 | Nexus | GitHub (github.com) | TCP 22 | Its own repository, over SSH with its deploy key: comin fetches it to deploy each change |
-| Panda | Its usual resolver | UDP and TCP 53 | Panda resolves through the router, not itself |
-| Panda | 1.1.1.1, 1.0.0.1 | UDP and TCP 53 | Traefik checks its DNS-01 records at Cloudflare's resolvers |
 | Nexus | Internet, any address | UDP and TCP 53 | Technitium resolves recursively: it asks the root and authoritative servers itself. Traefik also checks its DNS-01 records at 1.1.1.1 and 1.0.0.1 |
-
-## Panda's services
-
-What Panda's stacks serve (stacks/traefik-internal and stacks/panda, in Panda's
-inventory).
-
-| From | To | Protocol and port | Why |
-| --- | --- | --- | --- |
-| wol-relay's requesters | Panda | TCP 8098 | Wake-on-LAN requests. Only the requesters in its config: the relay listens on every address Panda has |
-| Panda | Each target's VLAN, its broadcast address | UDP 9 (or the target's `port`) | The magic packet, from Panda's own address on that VLAN. Inside one VLAN: only if the firewall filters inside it |
 
 ## Nexus's services
 
-What Nexus's stacks that were public here serve and use (its copy of
-stacks/traefik-internal, and the stacks that were stacks/nexus), and
-Technitium, which moved there from Panda. The private stacks' connections are
-documented with them, outside this repository.
+What Nexus's stacks that were public here serve and use (its copy of the
+internal Traefik that was stacks/traefik-internal, and the stacks that were
+stacks/nexus), and Technitium, which moved there from Panda. The private
+stacks' connections are documented with them, outside this repository.
 
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
@@ -71,6 +60,6 @@ documented with them, outside this repository.
 
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
-| Your workstations | Pi, Panda, Nexus | TCP 22 | `admin`, break-glass maintenance |
+| Your workstations | Pi, Nexus | TCP 22 | `admin`, break-glass maintenance |
 | Your workstations | Nexus | TCP 2222 | Unlocking Nexus after a reboot: SSH in its initrd asks for the pool's passphrase |
 | Your workstations | Pi | Dropbear's port in the initramfs | Unlocking Pi after a reboot |

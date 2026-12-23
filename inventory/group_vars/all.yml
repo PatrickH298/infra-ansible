@@ -14,7 +14,6 @@ maintenance_order:
   # Bytebandit's sign-in is authentik.
   - host: bytebandit
     depends_on: [authentik]
-  - host: panda
   - host: pi
 
 # Every host runs on local time, so 05:00 follows daylight saving.

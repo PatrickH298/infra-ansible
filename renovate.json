@@ -68,19 +68,13 @@
       "groupName": "ip-valet images"
     },
     {
-      "description": "Traefik on Panda: one pull request",
-      "matchPackageNames": ["traefik"],
-      "matchFileNames": ["stacks/traefik-internal/**"],
-      "groupName": "Traefik (internal)"
-    },
-    {
       "description": "CI-only tooling and the test images cannot affect the hosts: one grouped pull request",
-      "matchFileNames": [".github/workflows/**", "ci/**", "tests/**", "stacks/*/ci/**", "stacks/traefik-internal/examples/**", "stacks/traefik-crowdsec/examples/**"],
+      "matchFileNames": [".github/workflows/**", "ci/**", "tests/**", "stacks/*/ci/**", "stacks/traefik-crowdsec/examples/**"],
       "groupName": "CI tooling"
     },
     {
       "description": "CI tooling merges itself once the required check passes, majors excepted",
-      "matchFileNames": [".github/workflows/**", "ci/**", "tests/**", "stacks/*/ci/**", "stacks/traefik-internal/examples/**", "stacks/traefik-crowdsec/examples/**"],
+      "matchFileNames": [".github/workflows/**", "ci/**", "tests/**", "stacks/*/ci/**", "stacks/traefik-crowdsec/examples/**"],
       "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
       "automerge": true
     }
