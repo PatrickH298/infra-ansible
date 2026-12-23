@@ -1,11 +1,13 @@
 # nexus
 
-Nexus's public compose stacks, one directory each. infra-ansible deploys them
-in docker-gpu, Nexus's Docker VM, from its inventory
-(`inventory/host_vars/docker-gpu.yml` in [the repository root](../..)),
-after the internal Traefik from
-[stacks/traefik-internal](../traefik-internal).
-Nexus's private stacks are in infra-private.
+Nexus's public compose stacks, one directory each. No host here deploys them
+any more: Nexus runs NixOS now, with its own copy of these stacks, from its
+own repository. They stay until a later change removes them, except
+`step-ca/Dockerfile`, which builds the step-ca image Nexus still pulls
+([step-ca-image.yml](../../.github/workflows/step-ca-image.yml)).
+
+Before NixOS, infra-ansible deployed them in docker-gpu, Nexus's Docker VM,
+after the internal Traefik from [stacks/traefik-internal](../traefik-internal).
 
 | Stack | What | Reached at |
 | --- | --- | --- |
