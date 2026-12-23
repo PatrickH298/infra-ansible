@@ -6,21 +6,27 @@ to change it without breaking a host.
 
 ## What this is
 
-Ansible for five hosts, run from Pi by `bin/infra-run`, daily at 05:00
+Ansible for four hosts, run from Pi by `bin/infra-run`, daily at 05:00
 America/New_York and by hand:
 
 | Host | What | Notes |
 | --- | --- | --- |
 | authentik, bytebandit | Lightsail VMs | Terraform in cloud-infra creates them; `playbooks/setup.yml` configures them from scratch; state on the data disk at `/srv` |
-| panda | Technitium DNS, public stacks | Nexus and Pi resolve through it |
-| nexus | Proxmox VE (`roles/pve`), at 10.10.40.10: the ZFS pools and the VMs | Unencrypted system SSD; the encrypted datasets wait for `nexus-unlock` after a boot; rebooted only with its VMs, by `infra-run pve-cycle nexus` |
-| docker-gpu | Nexus's Docker VM, at 10.10.10.10, with the Arc B580: the stacks in stacks/nexus (Vaultwarden, Immich, Home Assistant…) and the private stacks | Its datasets are Nexus's, shared in by virtiofs: `storage_host: nexus` runs zfs, the snapshots and Borg there; never rebooted alone: only with Nexus (`vm_host`) |
+| panda | Technitium DNS, public stacks | Pi resolves through it |
 | pi | The control node | Manages itself with `ansible_connection: local`; encrypted root, never rebooted by Ansible |
+
+Nexus is not one of them any more. It ran Proxmox VE, with the stacks in a
+VM, docker-gpu, and both were managed here; NixOS replaced both, and Nexus
+now manages itself from its own repository, with its own copy of
+stacks/nexus. What only those two hosts used stays here, with no host, until
+a later change removes it: `roles/pve`, `roles/nut`, `roles/zfs`, the
+`storage_host` and `vm_host` settings, `infra-run pve-cycle` and
+stacks/nexus. Change them only to remove them.
 
 Related repositories:
 - **cloud-infra**: Terraform, and the minimal `user_data`.
-- **infra-private**: a private GitHub repository. Holds the vault and Nexus's
-  `private_stacks`; `examples/infra-private/` shows its layout.
+- **infra-private**: a private GitHub repository. Holds the vault;
+  `examples/infra-private/` shows its layout.
 - **ssh-pubkeys**: login keys.
 - **The stacks** are in this repository, under `stacks/`: one directory per
   group, each with its own README, CI scripts and workflow.
@@ -61,7 +67,7 @@ Related repositories:
   rescue). A host that becomes unreachable skips the rescue (Ansible runs
   none for it): infra-run runs `stacks-up` on it instead (`recover_stacks`).
   A failed Borg backup skips the upgrade but is not a host failure.
-- **Reboots.** The daily run never reboots Nexus or Pi: each needs its
+- **Reboots.** The daily run never reboots Pi: it needs its
   unlock passphrase, over SSH (`maintenance_unlock_over_ssh`). A control node
   without one may reboot itself, only at the end of the daily run
   (`maintenance_reboot_last`), and only when its inventory entry uses
@@ -147,8 +153,7 @@ Related repositories:
   Uptime Kuma keeps 1000: its embedded MariaDB requires it. The media
   stacks in group 2000 share files and keep their ids.
 - **Nexus networking:** Docker's default bridge is `172.19.0.1/24`, its other
-  networks come from `172.20.0.0/14` (`docker_daemon_extra` in
-  `host_vars/docker-gpu.yml`), and each network that needs static addresses
+  networks come from `172.20.0.0/14` (Nexus's own Docker settings), and each network that needs static addresses
   gets its own /24 from `172.18.0.0/16`: 172.18.200.0 to 172.18.250.255 for
   stacks/nexus, the rest for the private stacks. Traefik's networks for
   stacks/nexus are `files/nexus/traefik/compose.override.yaml`; the private
@@ -163,7 +168,7 @@ Related repositories:
   - one exception: Syncthing's `hddpool/bitwarden-backups`, outside
     `encrypted-parent` and unencrypted on purpose (Bitwarden's exports,
     encrypted themselves);
-  - temporary data may live on docker-gpu's scratch disk, `/mnt/scratch`
+  - temporary data may live on Nexus's scratch disk, `/mnt/scratch`
     (not ZFS, never backed up). A stack that uses it lists it under `mounts`;
   - the datasets are on Nexus and the stacks run in docker-gpu: a task that
     runs zfs, sanoid or Borg for a host is delegated to its `storage_host`

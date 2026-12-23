@@ -104,22 +104,21 @@ class InfraRunOrder(unittest.TestCase):
     def test_real_inventory_order(self):
         order = self.infra_run.maintenance_order()
         names = [h for h, _ in order]
-        self.assertEqual(names, ["authentik", "bytebandit", "panda", "docker-gpu", "nexus", "pi"])
-        self.assertEqual(self.infra_run.dependents(order, "panda"), ["docker-gpu", "nexus", "pi"])
+        self.assertEqual(names, ["authentik", "bytebandit", "panda", "pi"])
+        self.assertEqual(self.infra_run.dependents(order, "panda"), ["pi"])
         self.assertEqual(self.infra_run.dependents(order, "authentik"), ["bytebandit"])
-        self.assertEqual(self.infra_run.dependents(order, "nexus"), [])
+        self.assertEqual(self.infra_run.dependents(order, "pi"), [])
 
     def test_only_pi_reboots_itself(self):
         self.assertEqual(self.infra_run.host_vars_in_hosts_file("pi").get("ansible_connection"), "local")
-        self.assertIsNone(self.infra_run.host_vars_in_hosts_file("nexus").get("ansible_connection"))
+        self.assertIsNone(self.infra_run.host_vars_in_hosts_file("panda").get("ansible_connection"))
 
     def test_encrypted_roots_are_never_rebooted(self):
-        # Nexus's data and Pi wait for their unlock passphrase at boot: a
-        # reboot by Ansible, even Pi's own at the end of the run, would leave
-        # them down.
+        # Pi waits for its unlock passphrase at boot: a reboot by Ansible,
+        # even its own at the end of the run, would leave it down.
         import yaml
 
-        for host in ("nexus", "pi"):
+        for host in ("pi",):
             hv = yaml.safe_load((REPO / f"inventory/host_vars/{host}.yml").read_text())
             self.assertIs(hv.get("maintenance_reboot"), False, host)
             self.assertFalse(hv.get("maintenance_reboot_last", False), host)
@@ -136,25 +135,38 @@ class InfraRunOrder(unittest.TestCase):
         self.assertIn("unlock over SSH", sent[0][1])
         self.assertNotIn("unlock", sent[1][1])
 
+    # No host in the inventory is a Proxmox VE host or a VM any more: these
+    # give infra-run one of each.
+    PVE = {"pve": {"pve_enabled": True, "maintenance_unlock_over_ssh": True}, "vm": {"vm_host": "pve"}}
+    PVE_ORDER = [("panda", []), ("vm", ["panda"]), ("pve", ["panda"])]
+
+    def with_pve(self):
+        self.infra_run.host_setting = lambda host, key, default=None: self.PVE.get(host, {}).get(key, default)
+        self.infra_run.maintenance_order = lambda: self.PVE_ORDER
+
     def test_a_vm_and_its_host_reboot_in_the_cycle(self):
-        # docker-gpu never reboots alone, and Nexus reboots with its VMs: both
-        # notices name the reboot cycle, which waits for Nexus's unlock.
+        # A VM never reboots alone, and its host reboots with its VMs: both
+        # notices name the reboot cycle, which waits for the host's unlock.
+        self.with_pve()
         sent = []
         self.infra_run.pushover = lambda title, text, **kw: sent.append((title, text))
         order = self.infra_run.maintenance_order()
         base = {"status": "ok", "needs_reboot": True, "reboot_last": False}
-        self.infra_run.daily_notifications(order, dict(base, host="docker-gpu"))
-        self.infra_run.daily_notifications(order, dict(base, host="nexus", unlock_over_ssh=True))
-        self.assertEqual([t for t, _ in sent], ["docker-gpu needs a reboot", "nexus needs a reboot"])
+        self.infra_run.daily_notifications(order, dict(base, host="vm"))
+        self.infra_run.daily_notifications(order, dict(base, host="pve", unlock_over_ssh=True))
+        self.assertEqual([t for t, _ in sent], ["vm needs a reboot", "pve needs a reboot"])
         for _, text in sent:
-            self.assertIn("infra-run pve-cycle nexus", text)
+            self.assertIn("infra-run pve-cycle pve", text)
             self.assertIn("unlock it over SSH", text)
             self.assertNotIn("stacks-down", text)
 
     def test_vm_guests(self):
-        self.assertEqual(self.infra_run.vm_guests("nexus"), ["docker-gpu"])
+        self.with_pve()
+        self.assertEqual(self.infra_run.vm_guests("pve"), ["vm"])
         self.assertEqual(self.infra_run.vm_guests("panda"), [])
-        self.assertTrue(self.infra_run.host_setting("nexus", "pve_enabled"))
+
+    def test_no_host_is_a_proxmox_host_now(self):
+        self.assertIsNone(self.infra_run.host_setting("panda", "pve_enabled"))
         self.assertIsNone(self.infra_run.host_setting("no-such-host", "pve_enabled"))
 
     def cycle(self, guests, fail=None):
@@ -228,7 +240,7 @@ class InfraRunOrder(unittest.TestCase):
         self.assertIn("infra-run stacks-up panda", sent[1][1])
         self.assertNotIn("stacks", sent[2][1])
         for _, text in sent:
-            self.assertIn("Skipped: docker-gpu, nexus, pi.", text)
+            self.assertIn("Skipped: pi.", text)
 
     def test_ssh_connections_are_retried(self):
         # A stalled connection or sudo makes Ansible give up on the host,
@@ -358,45 +370,6 @@ class HostKeys(unittest.TestCase):
         self.assertTrue(found, "no synchronize task found: the test reads the wrong files")
 
 
-class ServiceUids(unittest.TestCase):
-    # AGENTS.md, "Service uids": these Nexus stacks run as uids of their own
-    # (stacks/nexus's compose files), so their dirs and secrets belong to them.
-    NEXUS = {"syncthing": 24183, "step-ca": 24184, "suwayomi": 24185}
-
-    def nexus_stacks(self):
-        import yaml
-
-        return yaml.safe_load((REPO / "inventory/host_vars/docker-gpu.yml").read_text())["stacks"]
-
-    def test_own_uids_own_their_dirs_and_secrets(self):
-        stacks = {s["name"]: s for s in self.nexus_stacks()}
-        for name, uid in self.NEXUS.items():
-            stack = stacks[name]
-            owned = [d for ds in stack.get("datasets", []) for d in ds.get("dirs") or [] if isinstance(d, dict)]
-            owned += stack.get("secrets", [])
-            self.assertTrue(owned, f"{name}: nothing it owns")
-            for entry in owned:
-                self.assertEqual((str(entry.get("owner")), str(entry.get("group"))), (str(uid), str(uid)),
-                                 f"{name}: {entry['path']}")
-
-    def test_nothing_on_nexus_belongs_to_1000(self):
-        # Many images' default user: a stack that needs its own files gets a
-        # uid of its own instead (Uptime Kuma's embedded MariaDB chowns its own).
-        def owners(node):
-            if isinstance(node, list):
-                for item in node:
-                    yield from owners(item)
-            elif isinstance(node, dict):
-                if "owner" in node:
-                    yield node.get("path"), str(node["owner"])
-                for value in node.values():
-                    yield from owners(value)
-
-        for stack in self.nexus_stacks():
-            for path, owner in owners(stack):
-                self.assertNotEqual(owner, "1000", f"{stack['name']}: {path}")
-
-
 class ZfsNested(unittest.TestCase):
     def test_nested(self):
         self.assertTrue(zfs.zfs_nested(("pool/a", "pool/a/b")))
@@ -470,22 +443,6 @@ class StorageHost(unittest.TestCase):
         self.assertEqual(len(zfs), 4)
         for task in zfs:
             self.assertEqual(task.get("delegate_to"), "{{ stacks_storage_host }}", task["name"])
-
-    def test_docker_gpu(self):
-        import yaml
-
-        hv = yaml.safe_load((REPO / "inventory/host_vars/docker-gpu.yml").read_text())
-        nexus = yaml.safe_load((REPO / "inventory/host_vars/nexus.yml").read_text())
-        self.assertEqual(hv["storage_host"], "nexus")
-        self.assertEqual(hv["backup_method"], "zfs")
-        self.assertEqual(nexus["backup_method"], "none")
-        self.assertIs(hv["maintenance_reboot"], False)
-        # Nexus's guard keeps the VM off until these are mounted there, and
-        # the VM's runs check its shares of them.
-        vm = [v for v in nexus["pve_vms"] if v["name"] == "docker-gpu"][0]
-        for path in vm["requires_mounts"]:
-            self.assertTrue(any(path.startswith(m) for m in hv["stacks_host_mounts"]), path)
-        self.assertTrue(set(hv["stacks_host_mounts"]) <= set(hv["docker_requires_mounts"]))
 
 
 class LoginUids(unittest.TestCase):
@@ -688,23 +645,6 @@ esac
 class PveVms(unittest.TestCase):
     """roles/pve's VM list: its check, qm's arguments, and the options it puts back."""
 
-    def nexus_vms(self):
-        import yaml
-
-        return yaml.safe_load((REPO / "inventory/host_vars/nexus.yml").read_text())["pve_vms"]
-
-    def test_nexus_list_is_valid(self):
-        self.assertEqual(pve.pve_vm_errors(self.nexus_vms()), [])
-
-    def test_docker_gpu(self):
-        vm = {v["name"]: v for v in self.nexus_vms()}["docker-gpu"]
-        # Pinned by the passthrough: the balloon device only reports, at the
-        # VM's own size, and never shrinks it.
-        self.assertEqual(vm["options"]["memory"], 16384)
-        self.assertEqual(vm["options"]["balloon"], vm["options"]["memory"])
-        self.assertEqual({vm["options"]["hostpci0"], vm["options"]["hostpci1"]},
-                         {"0000:03:00.0,pcie=1", "0000:04:00.0,pcie=1"})
-
     def test_errors(self):
         good = {"vmid": 100, "name": "a", "create": {"scsi0": "guests:8"}, "options": {"cores": 2},
                 "requires_mounts": ["/mnt/x"]}
@@ -764,8 +704,6 @@ class PveVms(unittest.TestCase):
         ]
         self.assertEqual(pve.pve_vmids_on(vms, "agent"), [100, 101, 102])
         self.assertEqual(pve.pve_vmids_on(vms, "onboot"), [100, 101])
-        self.assertEqual(pve.pve_vmids_on(self.nexus_vms(), "agent"), [100])
-        self.assertEqual(pve.pve_vmids_on(self.nexus_vms(), "onboot"), [100])
 
 
 class PveGuard(unittest.TestCase):
@@ -818,16 +756,6 @@ class Nut(unittest.TestCase):
                 self.assertIs(task.get("diff"), False, task["name"])
         self.assertEqual(len(found), 3, found)
 
-    def test_nexus_options_are_strings(self):
-        # An unquoted 0764 would be an octal number: the role refuses it.
-        import yaml
-
-        nexus = yaml.safe_load((REPO / "inventory/host_vars/nexus.yml").read_text())
-        self.assertTrue(nexus["nut_enabled"])
-        options = nexus["nut_ups_options"]
-        self.assertEqual((options["vendorid"], options["productid"]), ("0764", "0601"))
-        self.assertTrue(all(isinstance(v, (str, bool)) for v in options.values()), options)
-
 
 class CiChanges(unittest.TestCase):
     """ci/changes.sh: which CI jobs a pull request's paths need."""
@@ -848,7 +776,7 @@ class CiChanges(unittest.TestCase):
 
     def test_ansible_and_docs(self):
         self.assertEqual(self.run_on("roles/stacks/tasks/up.yml"), {"ansible"})
-        self.assertEqual(self.run_on("README.md", "roles/stacks/README.md", "inventory/host_vars/nexus.yml",
+        self.assertEqual(self.run_on("README.md", "roles/stacks/README.md", "inventory/host_vars/panda.yml",
                                      "docs/firewall.md", "stacks/README.md"), set())
 
     def test_ci_itself_and_all(self):
