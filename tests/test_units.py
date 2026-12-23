@@ -100,7 +100,8 @@ class InfraRunOrder(unittest.TestCase):
         order = self.infra_run.maintenance_order()
         names = [h for h, _ in order]
         self.assertEqual(names, ["authentik", "bytebandit", "panda", "pi"])
-        self.assertEqual(self.infra_run.dependents(order, "panda"), ["pi"])
+        # Pi no longer depends on Panda: Technitium moved to Nexus.
+        self.assertEqual(self.infra_run.dependents(order, "panda"), [])
         self.assertEqual(self.infra_run.dependents(order, "authentik"), ["bytebandit"])
         self.assertEqual(self.infra_run.dependents(order, "pi"), [])
 
@@ -137,18 +138,18 @@ class InfraRunOrder(unittest.TestCase):
         sent = []
         self.infra_run.pushover = lambda title, text, **kw: sent.append((title, text))
         order = self.infra_run.maintenance_order()
-        base = {"host": "panda", "status": "unreachable"}
+        base = {"host": "authentik", "status": "unreachable"}
         failed = {"status": "unreachable", "step": "connect", "task": "", "message": "no answer"}
         self.infra_run.daily_notifications(order, dict(base, recovery={"status": "ok"}))
         self.infra_run.daily_notifications(order, dict(base, recovery=failed))
         self.infra_run.daily_notifications(order, base)
-        self.assertEqual({t for t, _ in sent}, {"panda unreachable"})
+        self.assertEqual({t for t, _ in sent}, {"authentik unreachable"})
         self.assertIn("started again, as they were, and are healthy", sent[0][1])
         self.assertIn("failed too (unreachable: no answer)", sent[1][1])
-        self.assertIn("infra-run stacks-up panda", sent[1][1])
+        self.assertIn("infra-run stacks-up authentik", sent[1][1])
         self.assertNotIn("stacks", sent[2][1])
         for _, text in sent:
-            self.assertIn("Skipped: pi.", text)
+            self.assertIn("Skipped: bytebandit.", text)
 
     def test_ssh_connections_are_retried(self):
         # A stalled connection or sudo makes Ansible give up on the host,
@@ -424,7 +425,7 @@ class CiChanges(unittest.TestCase):
         return {k for k, v in (line.split("=") for line in out.split()) if v == "true"}
 
     def test_a_stack_runs_its_group_only(self):
-        self.assertEqual(self.run_on("stacks/panda/technitium/compose.yaml"), {"panda"})
+        self.assertEqual(self.run_on("stacks/panda/wol-relay/compose.yml"), {"panda"})
         self.assertEqual(self.run_on(".github/workflows/stacks-panda.yml"), {"panda"})
 
     def test_groups_whose_tests_use_another_stack(self):

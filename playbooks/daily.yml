@@ -10,7 +10,7 @@
 #   upgrade    every package, then a reboot if one is needed (never Pi;
 #              Pi only at the very end of the run, if it may at all)
 #   start      every stack, first first, and wait until each is healthy
-#   health     every container healthy; on Panda, DNS answering
+#   health     every container healthy; DNS answering, where a host serves it
 #
 # A failed Borg backup skips the upgrade and reboot, starts the apps and
 # sends a Pushover; the host still counts as healthy. With borg_daily false

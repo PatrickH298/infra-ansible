@@ -22,8 +22,9 @@ fail() { printf 'FAIL: %s\n' "$*"; status=1; }
 image_healthcheck=("wol-relay/wol-relay")
 
 # The named volumes Panda's data is in: Compose names them <stack>_<key>, so a
-# renamed key would start empty. Stack, then its volume keys.
-declare -A kept_volumes=([technitium]="config logs")
+# renamed key would start empty. Stack, then its volume keys. None today:
+# wol-relay keeps no data, and Technitium, which did, moved to Nexus.
+declare -A kept_volumes=()
 
 mapfile -t stacks < <(find . -mindepth 2 -maxdepth 2 \( -name compose.yaml -o -name compose.yml \) \
   -not -path './ci/*' -printf '%h\n' | sed 's|^\./||' | sort)

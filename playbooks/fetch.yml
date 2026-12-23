@@ -1,7 +1,7 @@
 # Fetches, on Pi, everything the other playbooks send to hosts: ssh-pubkeys,
 # and each stack repository at its ref, once however many stacks use it, for
-# every host or for the hosts in fetch_hosts. infra-run runs it first, while
-# Panda's DNS is still up.
+# every host or for the hosts in fetch_hosts. infra-run runs it first, before
+# any host's run.
 #
 # A repository that cannot be fetched keeps its last checkout, and the run
 # carries on with it: a host's stage step fails only if there never was one.

@@ -23,7 +23,7 @@ here by hand. Nothing in `compose.yaml` is per host: hosts differ through
   write the name of an application, stack or network on Nexus anywhere here:
   files, examples, tests, comments, commit messages, pull request text.
   Nexus's networks are in its own repository; use generic names
-  (`myapp`, `example`) in examples. Panda's Technitium may be named.
+  (`myapp`, `example`) in examples. Technitium may be named.
 - **No secrets, no `.env`, no per-host files** in git. `.gitignore` covers
   the placed paths; keep it that way.
 - **Names applications already use are an interface.** Entry points `web`,

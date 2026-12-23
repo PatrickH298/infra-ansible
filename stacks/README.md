@@ -11,7 +11,7 @@ deploys from the same commit as the inventory that lists it.
 | --- | --- | --- | --- |
 | [`authentik`](authentik/README.md) | authentik | authentik | PatrickH298/authentik-server |
 | [`ip-valet`](ip-valet/README.md) | ip-valet | bytebandit | PatrickH298/ipvalet-personal-deployment |
-| [`panda`](panda/README.md) | technitium, wol-relay | panda | PatrickH298/panda-pub |
+| [`panda`](panda/README.md) | wol-relay | panda | PatrickH298/panda-pub |
 | [`traefik-crowdsec`](traefik-crowdsec/README.md) | ingress | authentik, bytebandit | PatrickH298/traefik-crowdsec |
 | [`traefik-internal`](traefik-internal/README.md) | traefik | panda | PatrickH298/traefik-internal |
 

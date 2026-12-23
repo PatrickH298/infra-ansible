@@ -12,7 +12,7 @@ America/New_York and by hand:
 | Host | What | Notes |
 | --- | --- | --- |
 | authentik, bytebandit | Lightsail VMs | Terraform in cloud-infra creates them; `playbooks/setup.yml` configures them from scratch; state on the data disk at `/srv` |
-| panda | Technitium DNS, public stacks | Pi resolves through it |
+| panda | wol-relay, public stacks | Resolves through the router |
 | pi | The control node | Manages itself with `ansible_connection: local`; encrypted root, never rebooted by Ansible |
 
 Nexus is not one of them any more. It ran Proxmox VE, with the stacks in a
@@ -132,9 +132,9 @@ Related repositories:
   - 24181: wol-relay (Panda);
   - 24182: Forgejo's runner (the runner, retired): not to be reused.
 
-  Nexus's own (24183 to 24188, 20728 and 6952) are listed in its own
+  Nexus's own (24183 to 24189, 20728 and 6952) are listed in its own
   repository now. A new one here takes the next number after the highest in
-  either list (24189 today), so that a stack can move between hosts without
+  either list (24190 today), so that a stack can move between hosts without
   a clash, and is listed here.
 - **Docs:** short sentences, plain words, specifics over adjectives. Update
   README.md, and `roles/stacks/README.md` for stack keys, in the same change

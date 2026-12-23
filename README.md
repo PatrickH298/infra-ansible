@@ -66,15 +66,15 @@ repository can hold one stack at its root, or several, one directory each
 | 1 | authentik | 18.217.128.50 | | Borg of `/srv`, apps stopped | When needed |
 | 2 | bytebandit | 3.150.102.119 | authentik (sign-in) | Borg of `/srv`, apps stopped | When needed |
 | 3 | panda | 10.10.10.2 (one of several VLANs) | | Borg of Docker volumes and `/home`, apps stopped | When needed |
-| 4 | pi | 10.10.40.45 | panda (DNS) | Borg of its own secrets | Never: Pushover says when |
+| 4 | pi | 10.10.40.45 | | Borg of its own secrets | Never: Pushover says when |
 
 Pi reaches every host by its IPv4 address in `inventory/hosts.yml`, never by
-name, so no run depends on Panda's DNS. The hosts at home also have IPv6
+name, so no run depends on DNS. The hosts at home also have IPv6
 addresses, but they are not static and are not used inside the LAN. The order
 and dependencies are `maintenance_order` in `inventory/group_vars/all.yml`.
 
-Pi resolves names through Technitium on Panda, at 10.10.10.2. Panda itself
-resolves through the router.
+Pi resolves names through Technitium on Nexus, at 10.10.10.10, which Nexus
+runs itself (nothing here manages it). Panda resolves through the router.
 
 ### Network
 
@@ -138,7 +138,7 @@ Then it fetches the stack repositories and ssh-pubkeys (`playbooks/fetch.yml`).
 Every playbook acts on exactly one host: `-e target=<host>`, which infra-run
 passes. A group, a pattern or no target is refused, so a run never stops
 stacks on a host nobody named. Stopping Pi's stacks for a reboot leaves
-Technitium on Panda running.
+Panda's running.
 
 **Sync**, one host:
 1. refresh the SSH keys;
@@ -174,7 +174,7 @@ misbehaves, or after changing a file it reads at start outside Ansible.
 ## The daily run
 
 From 05:00 America/New_York (`infra-daily.timer` on Pi), Pi first fetches
-every repository while Panda's DNS is still up. Then each host in turn:
+every repository. Then each host in turn:
 
 1. **configure**: re-apply every role, so a host that drifts is put back;
 2. **stage** the next version of each stack next to the running one, and
@@ -185,8 +185,7 @@ every repository while Panda's DNS is still up. Then each host in turn:
    `autoremove --purge`, `autoclean`), then **reboot** if an update asks for
    it (never Pi: a Pushover says when it needs one);
 6. **start** every stack, first first, and wait until each is healthy;
-7. **health**: every container healthy (one-shot containers exited 0). On
-   Panda, Pi also asks Technitium a DNS query.
+7. **health**: every container healthy (one-shot containers exited 0).
 
 With `borg_daily: false` in a host's inventory, the run makes no Borg backup
 and says so ([A first backup that takes days](#a-first-backup-that-takes-days)).
@@ -201,7 +200,7 @@ When something fails:
   Pushover says so, and the host still counts as healthy.
 - **Any other failure** after the stop starts the stacks again, then fails the
   host. A Pushover says which step failed. The hosts that depend on it are
-  skipped (Bytebandit after Authentik; Pi after Panda); the others
+  skipped (Bytebandit after Authentik); the others
   carry on.
 - **A host Pi loses** (unreachable) skips that: Ansible runs no rescue for a
   host it cannot reach. Ansible first tries a failed or stalled connection
@@ -224,7 +223,7 @@ from the daily run:
 with Pushover's scheme (gzip, AES-256-CBC, HMAC-SHA256, base64) and sends
 `encrypted=1`. A notification that cannot be sent is queued and retried at the
 end of the run and at the start of the next one. This covers the time when
-Panda's DNS is down.
+DNS or the internet is down.
 
 healthchecks.io catches what cannot report itself:
 - every host pings its own check every 5 minutes (roles/heartbeat; set the
@@ -385,10 +384,11 @@ Then as `ansible` (`sudo -iu ansible`):
 git clone https://github.com/PatrickH298/infra-ansible ~/infra-ansible
 ```
 
-Point Pi's DNS at Panda, 10.10.10.2. infra-private is private, so Pi reads
-it over SSH with its own key: add `~/.ssh/id_ed25519.pub` to infra-private on
-GitHub as a deploy key (Settings, Deploy keys), with write access on: the
-vault is edited on Pi, where its key is, and pushed from there. A deploy key
+Point Pi's DNS at Technitium on Nexus, 10.10.10.10. infra-private is private,
+so Pi reads it over SSH with its own key: add `~/.ssh/id_ed25519.pub` to
+infra-private on GitHub as a deploy key (Settings, Deploy keys), with write
+access on: the vault is edited on Pi, where its key is, and pushed from
+there. A deploy key
 opens that one repository only, so the key that logs in to every host can
 change nothing else on GitHub. Check github.com's host key against
 [GitHub's published fingerprints](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)

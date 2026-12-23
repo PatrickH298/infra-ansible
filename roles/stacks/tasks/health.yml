@@ -1,5 +1,6 @@
 # The health check: every container of every stack running and healthy, or
-# finished successfully (one-shot containers), and, on Panda, DNS answering.
+# finished successfully (one-shot containers), and, on a host that serves DNS
+# (stacks_health_dns_queries), DNS answering.
 #
 # Not in check mode: a check starts no stack, so it would wait for stacks the
 # real run starts, such as the stacks stopped before a takeover.
