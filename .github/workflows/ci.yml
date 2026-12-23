@@ -20,5 +20,14 @@ jobs:
           persist-credentials: false
       - name: Docker versions
         run: docker version && docker compose version && docker pull -q busybox:1.37
-      - name: Run the repro
-        run: ci/diag/repro.sh
+      - name: What holds ports 80, 443 and 48000
+        run: |
+          sudo ss -ltnup
+          echo ---
+          sudo ss -tanp | grep -E ':(80|443|48000)\b' || true
+          echo ---
+          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports
+          echo ---
+          sudo iptables -t nat -S | head -40 || true
+          echo ---
+          systemctl list-units --type=service --state=running --no-pager
