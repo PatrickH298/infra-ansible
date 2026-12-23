@@ -9,9 +9,9 @@
 # With --stack (stacks_only), only those stacks: to restore one stack's data
 # from Borg, for example.
 #
-#   infra-run stacks-down panda --stack wol-relay
+#   infra-run stacks-down authentik --stack authentik
 #   (sudo borg-run extract ...)
-#   infra-run stacks-up panda --stack wol-relay
+#   infra-run stacks-up authentik --stack authentik
 
 - name: Check the target
   hosts: localhost

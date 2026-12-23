@@ -6,21 +6,25 @@ to change it without breaking a host.
 
 ## What this is
 
-Ansible for four hosts, run from Pi by `bin/infra-run`, daily at 05:00
+Ansible for three hosts, run from Pi by `bin/infra-run`, daily at 05:00
 America/New_York and by hand:
 
 | Host | What | Notes |
 | --- | --- | --- |
 | authentik, bytebandit | Lightsail VMs | Terraform in cloud-infra creates them; `playbooks/setup.yml` configures them from scratch; state on the data disk at `/srv` |
-| panda | wol-relay, public stacks | Resolves through the router |
 | pi | The control node | Manages itself with `ansible_connection: local`; encrypted root, never rebooted by Ansible |
 
 Nexus is not one of them any more. It ran Proxmox VE, with the stacks in a
 VM, docker-gpu, and both were managed here; NixOS replaced both, and Nexus
 now manages itself from its own repository, with its own copy of the stacks
 that were stacks/nexus and the build of their step-ca image. What only
-those two hosts used is gone (README.md, "Nexus"): add nothing for Nexus
-here.
+those two hosts used is gone (README.md, "Nexus and Panda"): add nothing
+for Nexus here.
+
+Panda is not one of them either: NixOS replaced Debian there too, and Panda
+manages itself from its own repository, with wol-relay (stacks/panda). The
+internal Traefik it ran (stacks/traefik-internal) is gone from here as well.
+Add nothing for Panda here.
 
 Related repositories:
 - **cloud-infra**: Terraform, and the minimal `user_data`.
@@ -127,10 +131,12 @@ Related repositories:
   repository and ref once, into the checkout `stack_checkout` names.
 - **Service uids:** a stack whose container owns a secret, or whose image
   would run it as 1000 (many images' default user), runs as a uid and gid
-  of its own, which no account and no other container uses on that host:
-  - 24180: Traefik (stacks/traefik-internal, on Panda);
-  - 24181: wol-relay (Panda);
-  - 24182: Forgejo's runner (the runner, retired): not to be reused.
+  of its own, which no account and no other container uses on that host.
+  No stack here has one now. These were taken here, and are not to be
+  reused:
+  - 24180: Traefik (stacks/traefik-internal; Nexus's Traefik keeps it);
+  - 24181: wol-relay (stacks/panda; Panda keeps it);
+  - 24182: Forgejo's runner (the runner, retired).
 
   Nexus's own (24183 to 24189, 20728 and 6952) are listed in its own
   repository now. A new one here takes the next number after the highest in

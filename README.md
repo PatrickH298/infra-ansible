@@ -1,15 +1,15 @@
 # infra-ansible
 
-Ansible for every host: the two Lightsail VMs (Authentik and Bytebandit) and
-the machines at home (Panda and Pi). Pi runs it:
+Ansible for three hosts: the two Lightsail VMs (Authentik and Bytebandit) and
+Pi, at home. Pi runs it:
 
 - daily at 05:00 Eastern, the maintenance run: update, back up, upgrade,
   restart;
 - by hand, one host at a time: a sync (of everything, or of the stacks only),
   the setup of a new VM, stacks down and up for a reboot.
 
-Nexus, at home too, is not managed here: NixOS manages it, its compose stacks
-included, from its own repository ([Nexus](#nexus)).
+Nexus and Panda, at home too, are not managed here: NixOS manages each, with
+everything it runs, from its own repository ([Nexus and Panda](#nexus-and-panda)).
 
 Terraform in [cloud-infra](https://github.com/PatrickH298/cloud-infra) creates
 the cloud resources. The compose stacks are here too, in
@@ -28,7 +28,7 @@ IP addresses are fine here.
 - [The daily run](#the-daily-run)
 - [Notifications and logs](#notifications-and-logs)
 - [Secrets](#secrets)
-- [Nexus](#nexus)
+- [Nexus and Panda](#nexus-and-panda)
 - [Backups](#backups)
 - [Pi](#pi)
 - [Taking over a host at home](#taking-over-a-host-at-home)
@@ -65,16 +65,15 @@ repository can hold one stack at its root, or several, one directory each
 | --- | --- | --- | --- | --- | --- |
 | 1 | authentik | 18.217.128.50 | | Borg of `/srv`, apps stopped | When needed |
 | 2 | bytebandit | 3.150.102.119 | authentik (sign-in) | Borg of `/srv`, apps stopped | When needed |
-| 3 | panda | 10.10.10.2 (one of several VLANs) | | Borg of Docker volumes and `/home`, apps stopped | When needed |
-| 4 | pi | 10.10.40.45 | | Borg of its own secrets | Never: Pushover says when |
+| 3 | pi | 10.10.40.45 | | Borg of its own secrets | Never: Pushover says when |
 
 Pi reaches every host by its IPv4 address in `inventory/hosts.yml`, never by
-name, so no run depends on DNS. The hosts at home also have IPv6
-addresses, but they are not static and are not used inside the LAN. The order
-and dependencies are `maintenance_order` in `inventory/group_vars/all.yml`.
+name, so no run depends on DNS. Pi also has IPv6 addresses, but they are not
+static and are not used inside the LAN. The order and dependencies are
+`maintenance_order` in `inventory/group_vars/all.yml`.
 
 Pi resolves names through Technitium on Nexus, at 10.10.10.10, which Nexus
-runs itself (nothing here manages it). Panda resolves through the router.
+runs itself (nothing here manages it).
 
 ### Network
 
@@ -99,9 +98,9 @@ changes while nothing on the host runs as it (a container does not count):
 otherwise the run stops before it changes anything, and says so. `ansible`
 keeps its ids, because Ansible logs in as it.
 
-Every other login account, such as a personal account on Panda, has its
-password locked and nothing else changed. It can still log in over SSH with
-the keys in its own `~/.ssh/authorized_keys`.
+Every other login account, such as a personal account on a host taken over
+in place, has its password locked and nothing else changed. It can still log
+in over SSH with the keys in its own `~/.ssh/authorized_keys`.
 
 Root can never log in over SSH. Its password, for the console, is
 `vault_root_password_hash` from the vault, the same on every host
@@ -114,19 +113,19 @@ home.
 On Pi, as any user with sudo (infra-run switches to `ansible`):
 
 ```bash
-infra-run daily                # every host, in order (the timer runs this)
-infra-run daily --check        # what the daily run would change, changing nothing
-infra-run daily panda          # one host's daily run, no notifications
-infra-run sync panda           # deploy what changed on one host
-infra-run sync panda --check   # what a sync would change
-infra-run sync-stacks panda    # deploy what changed in the stacks, nothing else
-infra-run setup bytebandit     # set up a new or rebuilt cloud VM
-infra-run stacks-down panda    # stop every stack on one host
-infra-run stacks-up panda      # start them again and check their health
-infra-run stacks-down panda --stack wol-relay   # only that stack (repeat --stack for more)
-infra-run stacks-restart panda --stack wol-relay   # new containers for that stack, then the health check
-infra-run status               # how the last runs went
-infra-run notify-test          # a test Pushover and healthchecks.io pings
+infra-run daily                     # every host, in order (the timer runs this)
+infra-run daily --check             # what the daily run would change, changing nothing
+infra-run daily bytebandit          # one host's daily run, no notifications
+infra-run sync bytebandit           # deploy what changed on one host
+infra-run sync bytebandit --check   # what a sync would change
+infra-run sync-stacks bytebandit    # deploy what changed in the stacks, nothing else
+infra-run setup bytebandit          # set up a new or rebuilt cloud VM
+infra-run stacks-down bytebandit    # stop every stack on one host
+infra-run stacks-up bytebandit      # start them again and check their health
+infra-run stacks-down bytebandit --stack ip-valet   # only that stack (repeat --stack for more)
+infra-run stacks-restart bytebandit --stack ip-valet   # new containers for that stack, then the health check
+infra-run status                    # how the last runs went
+infra-run notify-test               # a test Pushover and healthchecks.io pings
 ```
 
 Every command first updates Pi's checkouts of infra-ansible and infra-private
@@ -137,8 +136,8 @@ Then it fetches the stack repositories and ssh-pubkeys (`playbooks/fetch.yml`).
 
 Every playbook acts on exactly one host: `-e target=<host>`, which infra-run
 passes. A group, a pattern or no target is refused, so a run never stops
-stacks on a host nobody named. Stopping Pi's stacks for a reboot leaves
-Panda's running.
+stacks on a host nobody named. Stopping Bytebandit's stacks for a reboot
+leaves Authentik's running.
 
 **Sync**, one host:
 1. refresh the SSH keys;
@@ -259,7 +258,7 @@ too. Pi reads infra-private from GitHub with its SSH key, a deploy key there
 with write access, and pushes vault edits back with it; a lost key is
 replaced, not restored, so it needs no copy.
 
-## Nexus
+## Nexus and Panda
 
 Until December 2026, Nexus ran Proxmox VE with docker-gpu, its Docker VM, and
 this repository managed both. NixOS replaced both: Nexus now manages itself
@@ -272,6 +271,12 @@ roles, the stacks' ZFS datasets, the storage and VM host settings, `infra-run
 pve-cycle`, `stacks/nexus`, and the build of the step-ca image Nexus runs,
 which Nexus's own repository builds now. This repository's history has them,
 as of December 2026.
+
+Panda followed in the same month: NixOS replaced Debian there too, and Panda
+manages itself from its own repository, with wol-relay, which was
+`stacks/panda`. `stacks/traefik-internal`, the internal Traefik that Panda
+ran, went with it, since no host here runs it any more. This repository's
+history has both, and Pi no longer connects to Panda either.
 
 ## Backups
 
@@ -320,7 +325,7 @@ repository holds the data already, but reads every file.
 
    ```bash
    sudo borg-run info >/dev/null || sudo borg-run init --encryption=repokey-blake2 --make-parent-dirs
-   host=panda   # its name in the inventory
+   host=newhost   # its name in the inventory
    paths=(/var/lib/docker/volumes /home)   # its borg_paths
    sudo systemd-run --unit=borg-first --collect -E HOME=/root borg-run create --stats --one-file-system --exclude-caches --compression zstd,3 --lock-wait 600 "::$host-{now:%Y-%m-%dT%H:%M:%S}" "${paths[@]}"
    journalctl -fu borg-first
@@ -411,8 +416,8 @@ From then on, `infra-run` is on the PATH and the timer runs the daily run.
 
 ## Taking over a host at home
 
-Panda was taken over in place, and so were Nexus and docker-gpu before NixOS
-replaced them:
+Panda, Nexus and docker-gpu were taken over in place, before NixOS replaced
+them. A new host at home would be too:
 
 1. On the host, as root: `bootstrap/first-login.sh` (above), which creates
    `ansible` with Pi's key.
@@ -429,7 +434,7 @@ replaced them:
    sshd, users, Borg):
 
    ```bash
-   infra-run daily --check panda
+   infra-run daily --check <host>
    ```
 
    Check mode installs nothing, so it cannot try what the run would install:
@@ -441,7 +446,7 @@ replaced them:
    is missing, `sudo apt install python3-apt rsync` there.
 
 5. Then for real, in a quiet moment, logged out of `admin` on the host (its
-   uid changes if it is not 1500): `infra-run daily panda`.
+   uid changes if it is not 1500): `infra-run daily <host>`.
 
 Stacks move to `/opt/stacks/<name>` with the same Compose project names, so
 named volumes carry over. A stack whose compose file keeps state in relative

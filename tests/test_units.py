@@ -99,15 +99,13 @@ class InfraRunOrder(unittest.TestCase):
     def test_real_inventory_order(self):
         order = self.infra_run.maintenance_order()
         names = [h for h, _ in order]
-        self.assertEqual(names, ["authentik", "bytebandit", "panda", "pi"])
-        # Pi no longer depends on Panda: Technitium moved to Nexus.
-        self.assertEqual(self.infra_run.dependents(order, "panda"), [])
+        self.assertEqual(names, ["authentik", "bytebandit", "pi"])
         self.assertEqual(self.infra_run.dependents(order, "authentik"), ["bytebandit"])
         self.assertEqual(self.infra_run.dependents(order, "pi"), [])
 
     def test_only_pi_reboots_itself(self):
         self.assertEqual(self.infra_run.host_vars_in_hosts_file("pi").get("ansible_connection"), "local")
-        self.assertIsNone(self.infra_run.host_vars_in_hosts_file("panda").get("ansible_connection"))
+        self.assertIsNone(self.infra_run.host_vars_in_hosts_file("authentik").get("ansible_connection"))
 
     def test_encrypted_roots_are_never_rebooted(self):
         # Pi waits for its unlock passphrase at boot: a reboot by Ansible,
@@ -126,8 +124,8 @@ class InfraRunOrder(unittest.TestCase):
         order = self.infra_run.maintenance_order()
         base = {"status": "ok", "needs_reboot": True, "reboot_last": False}
         self.infra_run.daily_notifications(order, dict(base, host="pi", unlock_over_ssh=True))
-        self.infra_run.daily_notifications(order, dict(base, host="panda"))
-        self.assertEqual([t for t, _ in sent], ["pi needs a reboot", "panda needs a reboot"])
+        self.infra_run.daily_notifications(order, dict(base, host="authentik"))
+        self.assertEqual([t for t, _ in sent], ["pi needs a reboot", "authentik needs a reboot"])
         self.assertIn("unlock over SSH", sent[0][1])
         self.assertNotIn("unlock", sent[1][1])
 
@@ -425,8 +423,8 @@ class CiChanges(unittest.TestCase):
         return {k for k, v in (line.split("=") for line in out.split()) if v == "true"}
 
     def test_a_stack_runs_its_group_only(self):
-        self.assertEqual(self.run_on("stacks/panda/wol-relay/compose.yml"), {"panda"})
-        self.assertEqual(self.run_on(".github/workflows/stacks-panda.yml"), {"panda"})
+        self.assertEqual(self.run_on("stacks/ip-valet/compose.yml"), {"ip-valet"})
+        self.assertEqual(self.run_on(".github/workflows/stacks-ip-valet.yml"), {"ip-valet"})
 
     def test_groups_whose_tests_use_another_stack(self):
         self.assertEqual(self.run_on("stacks/traefik-crowdsec/compose.yaml"),
@@ -435,7 +433,7 @@ class CiChanges(unittest.TestCase):
 
     def test_ansible_and_docs(self):
         self.assertEqual(self.run_on("roles/stacks/tasks/up.yml"), {"ansible"})
-        self.assertEqual(self.run_on("README.md", "roles/stacks/README.md", "inventory/host_vars/panda.yml",
+        self.assertEqual(self.run_on("README.md", "roles/stacks/README.md", "inventory/host_vars/bytebandit.yml",
                                      "docs/firewall.md", "stacks/README.md"), set())
 
     def test_ci_itself_and_all(self):

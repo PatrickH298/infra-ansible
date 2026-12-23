@@ -11,7 +11,7 @@
 # A change to CI itself (ci.yml, this script) runs everything.
 set -euo pipefail
 
-groups=(authentik ip-valet panda traefik-crowdsec traefik-internal)
+groups=(authentik ip-valet traefik-crowdsec)
 # What each group's smoke test takes from the stacks beside it.
 declare -A uses=(
   [authentik]="traefik-crowdsec"

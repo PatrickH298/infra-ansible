@@ -32,9 +32,7 @@ jobs:
       ansible: ${{ steps.paths.outputs.ansible }}
       authentik: ${{ steps.paths.outputs.authentik }}
       ip-valet: ${{ steps.paths.outputs.ip-valet }}
-      panda: ${{ steps.paths.outputs.panda }}
       traefik-crowdsec: ${{ steps.paths.outputs.traefik-crowdsec }}
-      traefik-internal: ${{ steps.paths.outputs.traefik-internal }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -169,14 +167,6 @@ jobs:
       contents: read
     uses: ./.github/workflows/stacks-ip-valet.yml # zizmor: ignore[self-repository] actionlint 1.7.12 does not know the $/ form yet
 
-  panda:
-    name: "Stacks: panda"
-    needs: changes
-    if: needs.changes.outputs.panda == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/stacks-panda.yml # zizmor: ignore[self-repository] actionlint 1.7.12 does not know the $/ form yet
-
   traefik-crowdsec:
     name: "Stacks: traefik-crowdsec"
     needs: changes
@@ -185,19 +175,11 @@ jobs:
       contents: read
     uses: ./.github/workflows/stacks-traefik-crowdsec.yml # zizmor: ignore[self-repository] actionlint 1.7.12 does not know the $/ form yet
 
-  traefik-internal:
-    name: "Stacks: traefik-internal"
-    needs: changes
-    if: needs.changes.outputs.traefik-internal == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/stacks-traefik-internal.yml # zizmor: ignore[self-repository] actionlint 1.7.12 does not know the $/ form yet
-
   # The one required check: every job above passed, or was not needed.
   passed:
     name: CI passed
     if: always()
-    needs: [changes, lint, end-to-end, authentik, ip-valet, panda, traefik-crowdsec, traefik-internal]
+    needs: [changes, lint, end-to-end, authentik, ip-valet, traefik-crowdsec]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

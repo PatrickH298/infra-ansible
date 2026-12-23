@@ -1,4 +1,4 @@
-# The machines at home: Panda and Pi, taken over in place.
+# The machine at home Ansible manages: Pi, taken over in place.
 
 # Without vault_root_password_hash, root keeps the password it has, for the
 # console (emergency mode asks for it). SSH refuses root either way.
