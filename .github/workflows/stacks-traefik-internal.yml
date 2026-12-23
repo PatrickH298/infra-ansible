@@ -40,5 +40,10 @@ jobs:
       - name: Docker versions
         run: docker version && docker compose version
 
+      # 48000 is in the range outgoing connections take their ports from: one
+      # that got it first would keep Traefik from publishing it.
+      - name: Keep port 48000 free
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=48000
+
       - name: Run ci/smoke-test.sh
         run: ci/smoke-test.sh

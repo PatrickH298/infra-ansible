@@ -1,0 +1,14 @@
+# CI only, merged over the ingress stack's files by ci/smoke-test.sh: the
+# ports on two addresses instead of all of them. Some of GitHub's runners
+# listen on 127.0.0.2:443 themselves (their egress proxy), and Docker cannot
+# publish a port on every address when one of them has it taken.
+#
+# The loopback address is where the smoke test connects; the default bridge's
+# is what host-gateway means in ci/compose.smoke.yaml, where sso-web and the
+# outpost connect.
+services:
+  traefik:
+    ports: !override
+      - 127.0.0.1:80:8080
+      - 127.0.0.1:443:8443
+      - ${SMOKE_HOST_GATEWAY:?set by ci/smoke-test.sh}:443:8443
