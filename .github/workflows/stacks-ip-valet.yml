@@ -41,5 +41,13 @@ jobs:
       - name: Docker versions
         run: docker version && docker compose version
 
+      - name: Take 127.0.0.2:443, as the egress proxy does
+        run: |
+          sudo ss -ltnp | grep ':443 ' || {
+            sudo systemd-run --unit fake-proxy python3 -m http.server --bind 127.0.0.2 443
+            sleep 2
+          }
+          sudo ss -ltnp | grep '127.0.0.2:443 '
+
       - name: Run ci/smoke-test.sh
         run: ci/smoke-test.sh

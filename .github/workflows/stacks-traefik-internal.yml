@@ -45,5 +45,13 @@ jobs:
       - name: Keep port 48000 free
         run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=48000
 
+      - name: Take 127.0.0.2:443, as the egress proxy does
+        run: |
+          sudo ss -ltnp | grep ':443 ' || {
+            sudo systemd-run --unit fake-proxy python3 -m http.server --bind 127.0.0.2 443
+            sleep 2
+          }
+          sudo ss -ltnp | grep '127.0.0.2:443 '
+
       - name: Run ci/smoke-test.sh
         run: ci/smoke-test.sh
