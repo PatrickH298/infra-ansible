@@ -651,6 +651,8 @@ docker restart ip-valet-api-1; unset p
   `pg_dump` working; and a second start (as stack-sync does on every deploy)
   recreating nothing. `ci/compose.smoke.yaml` is its only change to
   `compose.yml`: there, authentik is on the same machine.
+  `ci/compose.ingress.yaml` is its only change to the ingress stack: the
+  ports on two addresses, because some runners already use 443 on another.
 
 `Lint`, `Compose config`, `authentik outpost version` and `Smoke test` work as
 required status checks. Actions are pinned by commit SHA and the lint tools by

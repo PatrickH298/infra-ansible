@@ -171,7 +171,10 @@ tls:
       keyFile: /etc/traefik/dynamic/smoke.local/key.pem
 EOF
 install -m 0644 "$pki/ipvalet.pem" "$tmp/ingress/traefik/client-ca/ipvalet.pem"
-compose_file=compose.yaml:compose.override.yaml
+cp ci/compose.ingress.yaml "$tmp/ingress/compose.ingress.yaml"
+compose_file=compose.yaml:compose.override.yaml:compose.ingress.yaml
+host_gateway=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
+[ -n "$host_gateway" ] || fail "Docker's default bridge has no gateway address"
 if [ "$SMOKE_SANDBOX" = true ]; then
   cp ci/sandbox/ingress.yaml "$tmp/ingress/compose.sandbox.yaml"
   compose_file+=:compose.sandbox.yaml
@@ -180,6 +183,7 @@ fi
   echo "DOCKER_GID=$(getent group docker | cut -d: -f3)"
   echo "COMPOSE_FILE=$compose_file"
   echo "MTLS_CLIENT_CAS=ipvalet"
+  echo "SMOKE_HOST_GATEWAY=$host_gateway"
   # Nowhere: Let's Encrypt must not be asked for these names from CI.
   echo "ACME_CA_SERVER=https://127.0.0.1:9/directory"
 } >"$tmp/ingress/.env"
