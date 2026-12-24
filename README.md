@@ -1,7 +1,6 @@
 # infra-ansible
 
-Ansible for three hosts: the two Lightsail VMs (Authentik and Bytebandit) and
-Pi, at home. Pi runs it:
+Ansible for two hosts: Authentik, a Lightsail VM, and Pi, at home. Pi runs it:
 
 - daily at 05:00 Eastern, the maintenance run: update, back up, upgrade,
   restart;
@@ -10,6 +9,7 @@ Pi, at home. Pi runs it:
 
 Nexus and Panda, at home too, are not managed here: NixOS manages each, with
 everything it runs, from its own repository ([Nexus and Panda](#nexus-and-panda)).
+Nor is Bytebandit, the other Lightsail VM ([Bytebandit](#bytebandit)).
 
 Terraform in [cloud-infra](https://github.com/PatrickH298/cloud-infra) creates
 the cloud resources. The compose stacks are here too, in
@@ -29,6 +29,7 @@ IP addresses are fine here.
 - [Notifications and logs](#notifications-and-logs)
 - [Secrets](#secrets)
 - [Nexus and Panda](#nexus-and-panda)
+- [Bytebandit](#bytebandit)
 - [Backups](#backups)
 - [Pi](#pi)
 - [Taking over a host at home](#taking-over-a-host-at-home)
@@ -64,8 +65,7 @@ repository can hold one stack at its root, or several, one directory each
 | Order | Host | Address | Depends on | Backup | Reboots in the window |
 | --- | --- | --- | --- | --- | --- |
 | 1 | authentik | 18.217.128.50 | | Borg of `/srv`, apps stopped | When needed |
-| 2 | bytebandit | 3.150.102.119 | authentik (sign-in) | Borg of `/srv`, apps stopped | When needed |
-| 3 | pi | 10.10.40.45 | | Borg of its own secrets | Never: Pushover says when |
+| 2 | pi | 10.10.40.45 | | Borg of its own secrets | Never: Pushover says when |
 
 Pi reaches every host by its IPv4 address in `inventory/hosts.yml`, never by
 name, so no run depends on DNS. Pi also has IPv6 addresses, but they are not
@@ -115,15 +115,15 @@ On Pi, as any user with sudo (infra-run switches to `ansible`):
 ```bash
 infra-run daily                     # every host, in order (the timer runs this)
 infra-run daily --check             # what the daily run would change, changing nothing
-infra-run daily bytebandit          # one host's daily run, no notifications
-infra-run sync bytebandit           # deploy what changed on one host
-infra-run sync bytebandit --check   # what a sync would change
-infra-run sync-stacks bytebandit    # deploy what changed in the stacks, nothing else
-infra-run setup bytebandit          # set up a new or rebuilt cloud VM
-infra-run stacks-down bytebandit    # stop every stack on one host
-infra-run stacks-up bytebandit      # start them again and check their health
-infra-run stacks-down bytebandit --stack ip-valet   # only that stack (repeat --stack for more)
-infra-run stacks-restart bytebandit --stack ip-valet   # new containers for that stack, then the health check
+infra-run daily authentik           # one host's daily run, no notifications
+infra-run sync authentik            # deploy what changed on one host
+infra-run sync authentik --check    # what a sync would change
+infra-run sync-stacks authentik     # deploy what changed in the stacks, nothing else
+infra-run setup authentik           # set up a new or rebuilt cloud VM
+infra-run stacks-down authentik     # stop every stack on one host
+infra-run stacks-up authentik       # start them again and check their health
+infra-run stacks-down authentik --stack ingress   # only that stack (repeat --stack for more)
+infra-run stacks-restart authentik --stack ingress   # new containers for that stack, then the health check
 infra-run status                    # how the last runs went
 infra-run notify-test               # a test Pushover and healthchecks.io pings
 ```
@@ -136,8 +136,7 @@ Then it fetches the stack repositories and ssh-pubkeys (`playbooks/fetch.yml`).
 
 Every playbook acts on exactly one host: `-e target=<host>`, which infra-run
 passes. A group, a pattern or no target is refused, so a run never stops
-stacks on a host nobody named. Stopping Bytebandit's stacks for a reboot
-leaves Authentik's running.
+stacks on a host nobody named.
 
 **Sync**, one host:
 1. refresh the SSH keys;
@@ -199,8 +198,7 @@ When something fails:
   Pushover says so, and the host still counts as healthy.
 - **Any other failure** after the stop starts the stacks again, then fails the
   host. A Pushover says which step failed. The hosts that depend on it are
-  skipped (Bytebandit after Authentik); the others
-  carry on.
+  skipped (`depends_on`; no host has one now); the others carry on.
 - **A host Pi loses** (unreachable) skips that: Ansible runs no rescue for a
   host it cannot reach. Ansible first tries a failed or stalled connection
   twice more (`retries` in `ansible.cfg`). If the host is still lost, infra-run
@@ -277,6 +275,16 @@ manages itself from its own repository, with wol-relay, which was
 `stacks/panda`. `stacks/traefik-internal`, the internal Traefik that Panda
 ran, went with it, since no host here runs it any more. This repository's
 history has both, and Pi no longer connects to Panda either.
+
+## Bytebandit
+
+ip-valet's VM runs NixOS too, since December 2026. Its system, its stacks and
+their encrypted secrets are in cloud-infra's
+[`nixos/`](https://github.com/PatrickH298/cloud-infra/blob/main/nixos/README.md),
+and it deploys them itself. Change `stacks/ip-valet` and the ingress of that VM
+there: the copies here reach no host. `stacks/ip-valet` and
+`inventory/host_vars/bytebandit.yml` stay until the move has settled, as the
+way back. `stacks/traefik-crowdsec` is still Authentik's ingress.
 
 ## Backups
 
@@ -469,7 +477,7 @@ cloud-infra's minimal `user_data` creates both users with their keys at first
 boot; everything else is the setup run. After the Terraform apply:
 
 ```bash
-infra-run setup bytebandit
+infra-run setup authentik
 ```
 
 It forgets the VM's old host key and accepts the new one ([Host keys](#host-keys)).

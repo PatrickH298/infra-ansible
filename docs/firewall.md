@@ -15,7 +15,7 @@ addresses are not static and are not used between them.
 | Pi | 10.10.40.45 | Runs Ansible; nothing connects to it but people |
 | Nexus | 10.10.10.10 | NixOS, which manages it from its own repository, not Ansible: its stacks, their snapshots and Borg. It took the address of docker-gpu, the Proxmox VM that ran them before; `nexus.holderhub.net` is the home connection's public address (cloudflareddns). It runs Technitium, the LAN's DNS |
 | Authentik | 18.217.128.50 | Lightsail VM; its firewall is Terraform in cloud-infra |
-| Bytebandit | 3.150.102.119 | Lightsail VM; same |
+| Bytebandit | 3.150.102.119 | Lightsail VM; same. NixOS manages it, from cloud-infra, not Ansible |
 
 Panda is not here: NixOS manages it, from its own repository, which lists its
 addresses and the ports it serves.
@@ -24,7 +24,7 @@ addresses and the ports it serves.
 
 | From | To | Protocol and port | Why |
 | --- | --- | --- | --- |
-| Pi | Authentik, Bytebandit | TCP 22 | Ansible over SSH, every run |
+| Pi | Authentik | TCP 22 | Ansible over SSH, every run |
 | Pi | Nexus | UDP and TCP 53 | Pi's DNS: Technitium |
 | Pi | Internet | TCP 443 | GitHub (this repository, ssh-pubkeys, any stack repository), PyPI and Ansible Galaxy (Ansible itself), Pushover, healthchecks.io |
 | Pi | GitHub (github.com) | TCP 22 | infra-private, over SSH with its deploy key: pulls, and pushes vault edits |

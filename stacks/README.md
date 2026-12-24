@@ -10,8 +10,8 @@ deploys from the same commit as the inventory that lists it.
 | Group | Stacks | Host | Was |
 | --- | --- | --- | --- |
 | [`authentik`](authentik/README.md) | authentik | authentik | PatrickH298/authentik-server |
-| [`ip-valet`](ip-valet/README.md) | ip-valet | bytebandit | PatrickH298/ipvalet-personal-deployment |
-| [`traefik-crowdsec`](traefik-crowdsec/README.md) | ingress | authentik, bytebandit | PatrickH298/traefik-crowdsec |
+| [`ip-valet`](ip-valet/README.md) | ip-valet | none: Bytebandit runs cloud-infra's copy | PatrickH298/ipvalet-personal-deployment |
+| [`traefik-crowdsec`](traefik-crowdsec/README.md) | ingress | authentik | PatrickH298/traefik-crowdsec |
 
 Each came in as a snapshot of its repository's `main` on 2026-12-21; the old
 repositories are archived and keep their history. Three groups are gone
