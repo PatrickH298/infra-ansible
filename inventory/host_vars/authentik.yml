@@ -1,3 +1,7 @@
+# Not in hosts.yml: this VM runs NixOS, from cloud-infra's nixos/. The file
+# stays until the move has settled, as the way back to Debian: put authentik
+# back in hosts.yml and in maintenance_order (group_vars/all.yml).
+#
 # The authentik VM (Lightsail, cloud-infra's "authentik").
 #
 # stacks: what runs here, started in this order and stopped in reverse.

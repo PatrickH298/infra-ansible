@@ -99,13 +99,11 @@ class InfraRunOrder(unittest.TestCase):
     def test_real_inventory_order(self):
         order = self.infra_run.maintenance_order()
         names = [h for h, _ in order]
-        self.assertEqual(names, ["authentik", "pi"])
-        self.assertEqual(self.infra_run.dependents(order, "authentik"), [])
+        self.assertEqual(names, ["pi"])
         self.assertEqual(self.infra_run.dependents(order, "pi"), [])
 
     def test_only_pi_reboots_itself(self):
         self.assertEqual(self.infra_run.host_vars_in_hosts_file("pi").get("ansible_connection"), "local")
-        self.assertIsNone(self.infra_run.host_vars_in_hosts_file("authentik").get("ansible_connection"))
 
     def test_encrypted_roots_are_never_rebooted(self):
         # Pi waits for its unlock passphrase at boot: a reboot by Ansible,

@@ -6,12 +6,11 @@ to change it without breaking a host.
 
 ## What this is
 
-Ansible for two hosts, run from Pi by `bin/infra-run`, daily at 05:00
+Ansible for one host, Pi, run there by `bin/infra-run`, daily at 05:00
 America/New_York and by hand:
 
 | Host | What | Notes |
 | --- | --- | --- |
-| authentik | Lightsail VM | Terraform in cloud-infra creates it; `playbooks/setup.yml` configures it from scratch; state on the data disk at `/srv` |
 | pi | The control node | Manages itself with `ansible_connection: local`; encrypted root, never rebooted by Ansible |
 
 Nexus is not one of them any more. It ran Proxmox VE, with the stacks in a
@@ -26,10 +25,11 @@ manages itself from its own repository, with wol-relay (stacks/panda). The
 internal Traefik it ran (stacks/traefik-internal) is gone from here as well.
 Add nothing for Panda here.
 
-Bytebandit, ip-valet's VM, runs NixOS from cloud-infra's `nixos/`, with its
-own copy of stacks/ip-valet and of the ingress. The copies here reach no
-host: change them there. stacks/ip-valet and host_vars/bytebandit.yml stay
-only as the way back until the move has settled (README.md, "Bytebandit").
+The two Lightsail VMs, authentik and Bytebandit (ip-valet's), run NixOS from
+cloud-infra's `nixos/`, with their own copies of the stacks and of the ingress.
+The copies here reach no host: change them there. `stacks/`, both VMs'
+host_vars and the setup run stay only as the way back until the moves have
+settled (README.md, "The cloud VMs").
 
 Related repositories:
 - **cloud-infra**: Terraform, and the minimal `user_data`.
