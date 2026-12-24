@@ -99,8 +99,8 @@ class InfraRunOrder(unittest.TestCase):
     def test_real_inventory_order(self):
         order = self.infra_run.maintenance_order()
         names = [h for h, _ in order]
-        self.assertEqual(names, ["authentik", "bytebandit", "pi"])
-        self.assertEqual(self.infra_run.dependents(order, "authentik"), ["bytebandit"])
+        self.assertEqual(names, ["authentik", "pi"])
+        self.assertEqual(self.infra_run.dependents(order, "authentik"), [])
         self.assertEqual(self.infra_run.dependents(order, "pi"), [])
 
     def test_only_pi_reboots_itself(self):
@@ -135,7 +135,8 @@ class InfraRunOrder(unittest.TestCase):
         # how that went.
         sent = []
         self.infra_run.pushover = lambda title, text, **kw: sent.append((title, text))
-        order = self.infra_run.maintenance_order()
+        # No host in the inventory depends on another now.
+        order = [("authentik", []), ("app", ["authentik"])]
         base = {"host": "authentik", "status": "unreachable"}
         failed = {"status": "unreachable", "step": "connect", "task": "", "message": "no answer"}
         self.infra_run.daily_notifications(order, dict(base, recovery={"status": "ok"}))
@@ -147,7 +148,7 @@ class InfraRunOrder(unittest.TestCase):
         self.assertIn("infra-run stacks-up authentik", sent[1][1])
         self.assertNotIn("stacks", sent[2][1])
         for _, text in sent:
-            self.assertIn("Skipped: bytebandit.", text)
+            self.assertIn("Skipped: app.", text)
 
     def test_ssh_connections_are_retried(self):
         # A stalled connection or sudo makes Ansible give up on the host,
