@@ -1,6 +1,6 @@
 # infra-ansible
 
-Ansible for two hosts: Authentik, a Lightsail VM, and Pi, at home. Pi runs it:
+Ansible for one host: Pi, at home, which runs it:
 
 - daily at 05:00 Eastern, the maintenance run: update, back up, upgrade,
   restart;
@@ -9,12 +9,13 @@ Ansible for two hosts: Authentik, a Lightsail VM, and Pi, at home. Pi runs it:
 
 Nexus and Panda, at home too, are not managed here: NixOS manages each, with
 everything it runs, from its own repository ([Nexus and Panda](#nexus-and-panda)).
-Nor is Bytebandit, the other Lightsail VM ([Bytebandit](#bytebandit)).
+Nor are the two Lightsail VMs, Authentik and Bytebandit
+([The cloud VMs](#the-cloud-vms)). What this README says about cloud VMs and
+stacks is the way back for them.
 
 Terraform in [cloud-infra](https://github.com/PatrickH298/cloud-infra) creates
 the cloud resources. The compose stacks are here too, in
-[`stacks/`](stacks/README.md), so a stack and its inventory entry change in
-one pull request and deploy from the same commit.
+[`stacks/`](stacks/README.md), and reach no host now.
 
 This repository is public. Secrets live in
 **infra-private**, a private GitHub repository ([its layout](examples/infra-private/README.md)).
@@ -29,7 +30,7 @@ IP addresses are fine here.
 - [Notifications and logs](#notifications-and-logs)
 - [Secrets](#secrets)
 - [Nexus and Panda](#nexus-and-panda)
-- [Bytebandit](#bytebandit)
+- [The cloud VMs](#the-cloud-vms)
 - [Backups](#backups)
 - [Pi](#pi)
 - [Taking over a host at home](#taking-over-a-host-at-home)
@@ -64,8 +65,7 @@ repository can hold one stack at its root, or several, one directory each
 
 | Order | Host | Address | Depends on | Backup | Reboots in the window |
 | --- | --- | --- | --- | --- | --- |
-| 1 | authentik | 18.217.128.50 | | Borg of `/srv`, apps stopped | When needed |
-| 2 | pi | 10.10.40.45 | | Borg of its own secrets | Never: Pushover says when |
+| 1 | pi | 10.10.40.45 | | Borg of its own secrets | Never: Pushover says when |
 
 Pi reaches every host by its IPv4 address in `inventory/hosts.yml`, never by
 name, so no run depends on DNS. Pi also has IPv6 addresses, but they are not
@@ -115,15 +115,15 @@ On Pi, as any user with sudo (infra-run switches to `ansible`):
 ```bash
 infra-run daily                     # every host, in order (the timer runs this)
 infra-run daily --check             # what the daily run would change, changing nothing
-infra-run daily authentik           # one host's daily run, no notifications
-infra-run sync authentik            # deploy what changed on one host
-infra-run sync authentik --check    # what a sync would change
-infra-run sync-stacks authentik     # deploy what changed in the stacks, nothing else
-infra-run setup authentik           # set up a new or rebuilt cloud VM
-infra-run stacks-down authentik     # stop every stack on one host
-infra-run stacks-up authentik       # start them again and check their health
-infra-run stacks-down authentik --stack ingress   # only that stack (repeat --stack for more)
-infra-run stacks-restart authentik --stack ingress   # new containers for that stack, then the health check
+infra-run daily HOST                # one host's daily run, no notifications
+infra-run sync HOST                 # deploy what changed on one host
+infra-run sync HOST --check         # what a sync would change
+infra-run sync-stacks HOST          # deploy what changed in the stacks, nothing else
+infra-run setup HOST                # set up a new or rebuilt cloud VM
+infra-run stacks-down HOST          # stop every stack on one host
+infra-run stacks-up HOST            # start them again and check their health
+infra-run stacks-down HOST --stack STACK   # only that stack (repeat --stack for more)
+infra-run stacks-restart HOST --stack STACK   # new containers for that stack, then the health check
 infra-run status                    # how the last runs went
 infra-run notify-test               # a test Pushover and healthchecks.io pings
 ```
@@ -276,15 +276,16 @@ manages itself from its own repository, with wol-relay, which was
 ran, went with it, since no host here runs it any more. This repository's
 history has both, and Pi no longer connects to Panda either.
 
-## Bytebandit
+## The cloud VMs
 
-ip-valet's VM runs NixOS too, since December 2026. Its system, its stacks and
-their encrypted secrets are in cloud-infra's
+The two Lightsail VMs, Authentik and Bytebandit (ip-valet's), run NixOS too,
+since December 2026. Their systems, stacks and encrypted secrets are in
+cloud-infra's
 [`nixos/`](https://github.com/PatrickH298/cloud-infra/blob/main/nixos/README.md),
-and it deploys them itself. Change `stacks/ip-valet` and the ingress of that VM
-there: the copies here reach no host. `stacks/ip-valet` and
-`inventory/host_vars/bytebandit.yml` stay until the move has settled, as the
-way back. `stacks/traefik-crowdsec` is still Authentik's ingress.
+and each deploys itself. Change the stacks and the ingress there: the copies in
+`stacks/` here reach no host. They stay until the moves have settled, as the way
+back, with `inventory/host_vars/authentik.yml` and `bytebandit.yml` and
+`infra-run setup`.
 
 ## Backups
 

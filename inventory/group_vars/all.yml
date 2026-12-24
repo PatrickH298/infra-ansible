@@ -10,7 +10,6 @@
 # fails skips the hosts that depend on it; the others carry on. infra-run reads
 # this list (bin/infra-run); CI checks that it names every host once.
 maintenance_order:
-  - host: authentik
   - host: pi
 
 # Every host runs on local time, so 05:00 follows daylight saving.
