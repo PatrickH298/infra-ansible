@@ -1,6 +1,6 @@
 # A stand-in for the Hetzner Storage Box in the end-to-end test: sshd and
 # Borg, one user per host, keys only.
-FROM debian:trixie
+FROM debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
 ARG TEST_PROXY=""
 ENV DEBIAN_FRONTEND=noninteractive
 COPY extra-ca.crt /tmp/extra-ca.crt

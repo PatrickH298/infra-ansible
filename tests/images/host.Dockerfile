@@ -1,6 +1,6 @@
 # A Debian 13 machine for the end-to-end test (tests/run.sh): systemd as
 # PID 1, sshd and python3, like a fresh Lightsail VM or a host at home.
-FROM debian:trixie
+FROM debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
 
 # Optional, for a test run behind a TLS-inspecting proxy: the proxy, and
 # its CA certificates in extra-ca.crt (tests/run.sh puts an empty file there
